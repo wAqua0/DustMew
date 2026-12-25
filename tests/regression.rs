@@ -1,6 +1,62 @@
 use super::*;
 
 #[test]
+fn tray_indicator_matches_cleanup_size() {
+    let gb = 1u64 << 30;
+    for (bytes, color) in [
+        (0, 0x49df94),
+        (gb - 1, 0x49df94),
+        (gb, 0xffd447),
+        (5 * gb - 1, 0xffd447),
+        (5 * gb, 0xff5366),
+        (u64::MAX, 0xff5366),
+    ] {
+        assert_eq!(tray::indicator_color(bytes), color);
+    }
+}
+
+#[test]
+fn tray_indicator_preserves_icon_and_transparency() {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    unsafe {
+        let mut token = 0;
+        let mut init = GdiplusStartupInput::default();
+        init.GdiplusVersion = 1;
+        assert_eq!(GdiplusStartup(&mut token, &init, null_mut()), 0);
+        let base = draw::app_icon(&App {
+            id: "firefox".into(),
+            ..Default::default()
+        });
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 32, 32);
+        let old = SelectObject(dc, bitmap);
+        for rgb in [0x49df94, 0xffd447, 0xff5366] {
+            let icon = draw::tray_icon(base, rgb);
+            assert!(!icon.is_null());
+            for background in [WHITENESS, BLACKNESS] {
+                let render = |h| {
+                    PatBlt(dc, 0, 0, 32, 32, background);
+                    assert_ne!(DrawIconEx(dc, 0, 0, h, 32, 32, 0, null_mut(), DI_NORMAL), 0);
+                    [(0, 0), (12, 14), (25, 24)].map(|(x, y)| GetPixel(dc, x, y))
+                };
+                let original = render(base);
+                let marked = render(icon);
+                assert_eq!(&marked[..2], &original[..2]);
+                assert_eq!(marked[2].swap_bytes() >> 8, rgb);
+            }
+            DestroyIcon(icon);
+        }
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+        DestroyIcon(base);
+        GdiplusShutdown(token);
+    }
+}
+
+#[test]
 fn bell_swings_once_and_returns_to_rest() {
     use motion::{bell_angle, BELL_DURATION};
     assert_eq!(bell_angle(0.), 0.);

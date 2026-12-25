@@ -292,6 +292,19 @@ try{
     $proc=Start-SlateTest
     Wait-EventLog 'total=20480'
     $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
+    Wait-EventLog '^indicator 20480 49df94'
+    # Exercise WM_TIMER while hidden, without reserving gigabytes on disk.
+    $sample="$data\Portable\Cache\sample.tmp"
+    fsutil sparse setflag $sample
+    if($LASTEXITCODE){throw 'Cannot create sparse tray fixture'}
+    foreach($bytes in 1GB,5GB){
+        $file=[IO.File]::OpenWrite($sample)
+        try{$file.SetLength($bytes)}finally{$file.Dispose()}
+        Send-Slate 275 1 0
+        $color=if($bytes -eq 1GB){'ffd447'}else{'ff5366'}
+        Wait-EventLog "^indicator $bytes $color"
+        if([SlateTest]::IsWindowVisible($hwnd)){throw 'Tray scan opened the panel'}
+    }
     Open-Panel
     Invoke-Click 324 29
     Invoke-Click 118 208
@@ -303,7 +316,7 @@ try{
     Open-Panel
     Invoke-Click 308 230
     Start-Sleep -Milliseconds 180
-    Wait-EventLog 'confirm 20480'
+    Wait-EventLog "confirm $(5GB)"
     Save-Window 'confirm'
     Invoke-Key 27
     if(!(Test-Path "$data\Portable\Cache\sample.tmp")){throw 'Escape failed'}
@@ -312,6 +325,7 @@ try{
     Start-Sleep -Milliseconds 180
     Invoke-Click 271 312
     Wait-EventLog 'total=0 '
+    Wait-EventLog '^indicator 0 49df94'
     $report=Get-Content "$data\Local\Slate\cleanup.log" -Encoding utf8 -Raw
     if($report -notmatch 'Пропущено: 1' -or $report -notmatch 'Windows 32' -or $report -match 'locked.tmp'){throw 'Invalid skip diagnostics'}
     if(Select-String -LiteralPath $log -Pattern 'Пропущено|Windows 32' -Quiet){throw 'Skip details leaked into cleanup summary'}

@@ -2,6 +2,17 @@ use super::*;
 use draw::px;
 use ui::{Page::*, Ui, ICON};
 
+pub fn indicator_color(bytes: u64) -> u32 {
+    const GB: u64 = 1024 * 1024 * 1024;
+    if bytes < GB {
+        0x49df94
+    } else if bytes < 5 * GB {
+        0xffd447
+    } else {
+        0xff5366
+    }
+}
+
 pub fn panel_rect(work: RECT, anchor: i32, width: i32, height: i32, gap: i32) -> RECT {
     // Leave room above the status icons to the right of the tray chevron.
     let left = (anchor - width / 3).clamp(work.left + gap, work.right - width - gap);
@@ -99,7 +110,14 @@ impl Ui {
             } else {
                 (count > 0) as usize
             };
-            d.hIcon = self.tray[index];
+            // A missing scan (startup, cleanup or failure) is not a measured zero.
+            let color = self.scan.as_ref().map(|_| indicator_color(n));
+            let badge = color.map_or(null_mut(), |rgb| draw::tray_icon(self.tray[index], rgb));
+            d.hIcon = if badge.is_null() {
+                self.tray[index]
+            } else {
+                badge
+            };
             let label = if self.busy == "Очистка" {
                 format!("Очистка: {}%", self.progress.load(Ordering::Relaxed))
             } else if !self.busy.is_empty() {
@@ -131,6 +149,13 @@ impl Ui {
             }
             let prior = self.registered;
             self.registered = Shell_NotifyIconW(if prior { NIM_MODIFY } else { NIM_ADD }, &d) != 0;
+            if !badge.is_null() {
+                DestroyIcon(badge);
+                if self.path.fixture && self.registered && self.busy.is_empty() {
+                    self.path
+                        .trace(&format!("indicator {n} {:06x}", color.unwrap()));
+                }
+            }
             if !self.registered {
                 SetTimer(self.h, 3, 2000, None);
             } else {

@@ -444,6 +444,41 @@ impl Drop for Canvas {
         }
     }
 }
+// Draw on both black and white to recover transparency for alpha and mask-based .ico files.
+pub unsafe fn tray_icon(base: HICON, rgb: u32) -> HICON {
+    let c = Canvas::new(null_mut(), 32, 64, 1.);
+    if base.is_null() || c.bits.is_null() || c.dc.is_null() {
+        return null_mut();
+    }
+    for (y, background) in [(0, BLACKNESS), (32, WHITENESS)] {
+        PatBlt(c.dc, 0, y, 32, 32, background);
+        c.icon(base, 0, y, 32);
+        c.fill(18, y + 17, 14, 14, 7, 0x241f3b);
+        c.fill(20, y + 19, 10, 10, 5, rgb);
+    }
+    gp::GdipFlush(c.g, gp::FlushIntentionSync);
+    GdiFlush();
+    let pixels = std::slice::from_raw_parts_mut(c.bits.cast::<[u8; 4]>(), 32 * 64);
+    let (dark, light) = pixels.split_at_mut(32 * 32);
+    for (pixel, white) in dark.iter_mut().zip(light) {
+        pixel[3] = 255 - white[0].saturating_sub(pixel[0]);
+    }
+    let info = ICONINFO {
+        fIcon: 1,
+        hbmColor: CreateBitmap(32, 32, 1, 32, dark.as_ptr().cast()),
+        hbmMask: CreateBitmap(32, 32, 1, 1, [0u32; 32].as_ptr().cast()),
+        ..Default::default()
+    };
+    let icon = if info.hbmColor.is_null() || info.hbmMask.is_null() {
+        null_mut()
+    } else {
+        CreateIconIndirect(&info)
+    };
+    DeleteObject(info.hbmMask);
+    DeleteObject(info.hbmColor);
+    icon
+}
+
 pub unsafe fn app_icon(a: &App) -> HICON {
     let mut info = SHFILEINFOW::default();
     let mut id = null_mut();
