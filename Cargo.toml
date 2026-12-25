@@ -1,7 +1,8 @@
 [package]
 autotests = false
-name = "slate"
-version = "1.1.0"
+name = "dustmew"
+version = "1.2.0"
+description = "A little tray cat for Windows that finds app caches and lets you review what to clear."
 edition = "2021"
 
 [dependencies]

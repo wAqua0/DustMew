@@ -14,8 +14,8 @@ try {
     cargo +stable build --release --locked
     if ($LASTEXITCODE) { throw 'Build failed' }
     New-Item -ItemType Directory -Force -Path dist | Out-Null
-    Copy-Item -LiteralPath 'target\x86_64-pc-windows-msvc\release\slate.exe' -Destination 'dist\Slate.exe' -Force
-    Get-Item -LiteralPath 'dist\Slate.exe' | Select-Object FullName, Length
+    Copy-Item -LiteralPath 'target\x86_64-pc-windows-msvc\release\dustmew.exe' -Destination 'dist\Dustmew.exe' -Force
+    Get-Item -LiteralPath 'dist\Dustmew.exe' | Select-Object FullName, Length
 } finally {
     $env:TEMP = $oldTemp
     $env:TMP = $oldTmp

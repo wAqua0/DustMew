@@ -217,22 +217,15 @@ impl Canvas {
 
     pub fn logo(&self) {
         unsafe {
-            for (i, (x, y, w)) in [(22, 14, 14), (21, 23, 17), (28, 32, 14)]
-                .into_iter()
-                .enumerate()
-            {
-                let mut b = null_mut();
-                gp::GdipCreateSolidFill([0xfffafafa, 0xffd5d5d8, 0xffadadb2][i], &mut b);
-                let pts =
-                    [(x, y + 8), (x + 18, y), (x + 18 + w, y), (x + w, y + 8)].map(|(x, y)| {
-                        gp::Point {
-                            X: self.p(x),
-                            Y: self.p(y),
-                        }
-                    });
-                gp::GdipFillPolygonI(self.g, b as _, pts.as_ptr(), 4, gp::FillModeWinding);
-                gp::GdipDeleteBrush(b as _);
-            }
+            let icon = LoadImageW(
+                windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null()),
+                101 as _,
+                IMAGE_ICON,
+                self.p(40),
+                self.p(40),
+                LR_SHARED,
+            );
+            self.icon(icon, 14, 8, 40);
         }
     }
     pub fn check(&self, x: i32, y: i32, state: u8, t: f32) {

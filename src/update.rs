@@ -7,11 +7,11 @@ use windows_sys::Win32::{
 };
 use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 
-pub const BUILD: u32 = 2;
+pub const BUILD: u32 = 3;
 const REMOTE: &str = "https://github.com/wAqua0/Slate.git";
-const ACCESS: &str = "Проверьте сеть и доступ GitHub к Slate.";
+const ACCESS: &str = "Проверьте сеть и доступ GitHub к Dustmew.";
 const INVALID: &str = "Не удалось проверить сборку.";
-const SAVE: &str = "Нет доступа к папке Slate.exe.";
+const SAVE: &str = "Нет доступа к папке Dustmew.";
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Deserialize)]
@@ -85,7 +85,7 @@ impl Snapshot {
         if !git.is_absolute() || !git.is_file() {
             return Err("Нужен Git для Windows.");
         }
-        let path = std::env::temp_dir().join(format!("Slate-update-{}", scanner::unique()));
+        let path = std::env::temp_dir().join(format!("Dustmew-update-{}", scanner::unique()));
         fs::create_dir(&path).map_err(|_| SAVE)?;
         let id = scanner::identity(&path, true).ok_or(SAVE)?;
         let source = Self { git, path, id };
@@ -127,7 +127,7 @@ impl Snapshot {
     }
     fn download(&self, release: &Release) -> Result<Vec<u8>> {
         version(&release.version)?;
-        let file = format!("HEAD:release/{}/dist/Slate.exe", release.version);
+        let file = format!("HEAD:release/{}/dist/Dustmew.exe", release.version);
         self.run(&["cat-file", "blob", &file])
     }
 }
@@ -149,7 +149,7 @@ fn replace(exe: &Path, bytes: &[u8], release: &Release) -> Result<PathBuf> {
         release.verify(&fs::read(&next).map_err(|_| SAVE)?)?;
         fs::rename(exe, &backup).map_err(|_| SAVE)?;
         if fs::rename(&next, exe).is_err() {
-            fs::rename(&backup, exe).map_err(|_| "Восстановите Slate из файла .bak.")?;
+            fs::rename(&backup, exe).map_err(|_| "Восстановите Dustmew из файла .bak.")?;
             return Err(SAVE);
         }
         Ok(backup)

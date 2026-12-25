@@ -10,8 +10,34 @@ fn main() {
         "1 24 \"{}\"\n",
         manifest.display().to_string().replace('\\', "/")
     );
+    let version = env!("CARGO_PKG_VERSION");
+    let numbers = version.replace('.', ",");
+    rc.push_str(&format!(
+        r#"1 VERSIONINFO
+FILEVERSION {numbers},0
+PRODUCTVERSION {numbers},0
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904E4"
+        BEGIN
+            VALUE "FileDescription", "Dustmew - Windows tray cleaner\0"
+            VALUE "FileVersion", "{version}\0"
+            VALUE "OriginalFilename", "Dustmew.exe\0"
+            VALUE "ProductName", "Dustmew\0"
+            VALUE "ProductVersion", "{version}\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1252
+    END
+END
+"#
+    ));
     for state in 0..3 {
-        let path = dir.join(format!("slate{state}.ico"));
+        let path = dir.join(format!("dustmew{state}.ico"));
         fs::write(&path, mark::icon(state)).unwrap();
         rc.push_str(&format!(
             "{} ICON \"{}\"\n",
@@ -29,7 +55,7 @@ fn main() {
             path.display().to_string().replace('\\', "/")
         ));
     }
-    let file = dir.join("slate.rc");
+    let file = dir.join("dustmew.rc");
     fs::write(&file, rc).unwrap();
     embed_resource::compile(file, embed_resource::NONE)
         .manifest_required()

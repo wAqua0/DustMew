@@ -104,7 +104,7 @@ impl Ui {
         }
     }
 
-    // Render only Slate's own controls. Never sample pixels from the desktop.
+    // Render only Dustmew's own controls. Never sample pixels from the desktop.
     unsafe fn frame(&mut self, bounds: RECT) -> Frame {
         let dc = GetDC(self.h);
         let mut image = Canvas::new(

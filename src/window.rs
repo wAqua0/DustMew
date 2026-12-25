@@ -340,6 +340,7 @@ pub unsafe fn run() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     std::hash::Hash::hash(&path.dir.to_string_lossy().to_lowercase(), &mut hash);
+    // Share the instance lock with Slate while both names use the same preferences.
     let name = wide(format!("Slate.{}", std::hash::Hasher::finish(&hash)));
     let mutex = CreateMutexW(null(), 0, name.as_ptr());
     if mutex.is_null() {
@@ -377,7 +378,7 @@ pub unsafe fn run() {
     let h = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_LAYERED,
         name.as_ptr(),
-        wide("Slate").as_ptr(),
+        wide("Dustmew").as_ptr(),
         WS_POPUP | WS_CLIPCHILDREN,
         0,
         0,
@@ -433,8 +434,8 @@ pub unsafe fn run() {
     if fs::create_dir_all(&path.dir).is_err() {
         MessageBoxW(
             h,
-            wide("Не удалось создать папку настроек Slate.").as_ptr(),
-            wide("Slate").as_ptr(),
+            wide("Не удалось создать папку настроек Dustmew.").as_ptr(),
+            wide("Dustmew").as_ptr(),
             MB_OK,
         );
         return;

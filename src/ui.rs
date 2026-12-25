@@ -179,7 +179,7 @@ impl Ui {
             MessageBoxW(
                 self.h,
                 wide(t).as_ptr(),
-                wide("Slate").as_ptr(),
+                wide("Dustmew").as_ptr(),
                 MB_OK | MB_ICONWARNING,
             );
         }
