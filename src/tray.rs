@@ -163,6 +163,7 @@ impl Ui {
             ))
         }
         items.push((3, "Настройки".into(), true));
+        items.push((7, "Драйвер NVIDIA…".into(), true));
         if !self.result.is_empty() {
             items.push((4, "Результат очистки".into(), true))
         }
@@ -180,10 +181,25 @@ impl Ui {
             3 => self.show(Main),
             4 => self.show(ResultPage),
             5 => self.exit(),
+            7 => self.driver_menu(),
             _ => (),
         }
     }
+    pub fn confirm_action(&self, text: &str) -> bool {
+        unsafe {
+            MessageBoxW(
+                self.h,
+                wide(text).as_ptr(),
+                wide("Slate").as_ptr(),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+            ) == IDYES
+        }
+    }
     pub fn exit(&mut self) {
+        if self.driver.job.is_some() {
+            self.warn("Дождитесь завершения операции Центра обновления Windows.");
+            return;
+        }
         unsafe {
             if self.busy == "Очистка"
                 && MessageBoxW(

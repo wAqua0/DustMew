@@ -78,6 +78,8 @@ pub struct Ui {
     pub h: HWND,
     pub path: Paths,
     pub pref: Prefs,
+    pub driver: nvidia::Driver,
+    pub cleanup_balloon: bool,
     pub apps: Vec<App>,
     pub all: Vec<App>,
     pub scan: Option<Scan>,
@@ -246,6 +248,7 @@ impl Ui {
                 self.path.trace(&result);
                 self.result = result;
                 if self.pref.notify {
+                    self.cleanup_balloon = true;
                     self.tray_update(Some(&self.result.clone()))
                 }
                 self.refresh()

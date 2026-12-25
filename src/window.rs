@@ -270,6 +270,7 @@ impl Ui {
                 }
                 2 if self.busy == "Очистка" => self.tray_update(None),
                 3 => self.tray_update(None),
+                6 => self.driver_tick(),
                 4 => {
                     KillTimer(h, 4);
                     self.finish()
@@ -287,7 +288,7 @@ impl Ui {
             ICON => match l as u32 {
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK => self.show(Page::Main),
                 WM_RBUTTONUP => self.menu(),
-                NIN_BALLOONUSERCLICK => self.show(Page::ResultPage),
+                NIN_BALLOONUSERCLICK if self.cleanup_balloon => self.show(Page::ResultPage),
                 _ => (),
             },
             _ => return None,
@@ -433,6 +434,8 @@ pub unsafe fn run() {
         h,
         path,
         pref,
+        driver: Default::default(),
+        cleanup_balloon: false,
         apps: vec![],
         all: vec![],
         scan: None,
@@ -501,6 +504,9 @@ pub unsafe fn run() {
         let _ = ui.path.startup(true);
     }
     SetTimer(h, 1, 1800000, None);
+    if ui.pref.nvidia && !ui.path.fixture {
+        SetTimer(h, 6, 30000, None);
+    }
     let timer = CreateWaitableTimerExW(
         null(),
         null(),

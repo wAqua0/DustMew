@@ -35,6 +35,7 @@ mod draw;
 #[path = "../tests/inspection.rs"]
 mod inspection;
 mod motion;
+mod nvidia;
 mod tray;
 mod ui;
 mod view;

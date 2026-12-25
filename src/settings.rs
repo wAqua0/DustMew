@@ -85,6 +85,7 @@ impl Paths {
 #[serde(default)]
 pub struct Prefs {
     pub notify: bool,
+    pub nvidia: bool,
     pub confirm: bool,
     pub startup: bool,
     pub selected: BTreeSet<String>,
@@ -97,6 +98,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             notify: true,
+            nvidia: false,
             confirm: true,
             startup: false,
             selected: Default::default(),
