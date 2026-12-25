@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn navigation_and_folds_ease_to_the_exact_tray_bounds() {
+    let work = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1024,
+    };
+    let main = tray::panel_rect(work, 1124, 400, 378, 12);
+    let list = tray::panel_rect(work, 1124, 440, 267, 12);
+    let expanded = tray::panel_rect(work, 1124, 440, 386, 12);
+    for (from, to) in [
+        (main, list),
+        (list, expanded),
+        (expanded, list),
+        (list, main),
+    ] {
+        let mut last = 0.;
+        for n in 0..=20 {
+            let t = motion::ease(n as f32 / 20.);
+            assert!(t >= last && t <= 1.);
+            let rect = motion::between(from, to, t);
+            assert_eq!(rect.bottom, work.bottom - 12);
+            assert!((from.top.min(to.top)..=from.top.max(to.top)).contains(&rect.top));
+            last = t;
+        }
+        let end = motion::between(from, to, motion::ease(1.2));
+        assert_eq!((end.left, end.top, end.right), (to.left, to.top, to.right));
+    }
+}
+
+#[test]
 fn automatic_app_caches_keep_system_and_custom_choices_separate() {
     let p = fixture();
     let apps = ["chrome", "edge", "vscode", "gradle", "firefox"].map(|id| App {

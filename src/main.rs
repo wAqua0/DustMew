@@ -34,6 +34,7 @@ fn from_wide(s: &[u16]) -> String {
 mod draw;
 #[path = "../tests/inspection.rs"]
 mod inspection;
+mod motion;
 mod tray;
 mod ui;
 mod view;

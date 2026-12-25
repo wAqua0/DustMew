@@ -101,6 +101,7 @@ pub struct Ui {
     pub focus_edge: i32,
     pub hover: Option<Action>,
     pub motion: bool,
+    pub scene: Option<motion::Scene>,
     pub frame_timer: HANDLE,
     pub refresh_hz: u32,
     pub transition: Option<(Action, Instant)>,
@@ -204,9 +205,7 @@ impl Ui {
         }
         self.busy = "";
         if self.quit {
-            unsafe {
-                PostMessageW(self.h, WM_DESTROY, 0, 0);
-            }
+            self.exit();
             return;
         }
         let stopped = self.cancel.load(Ordering::Relaxed);
@@ -337,6 +336,12 @@ impl Ui {
         })
     }
     pub fn go(&mut self, page: Page) {
+        self.finish_scene();
+        let before = if self.page != page {
+            self.before_change()
+        } else {
+            None
+        };
         if self.page == Apps {
             self.offset = self.scroll
         }
@@ -346,8 +351,8 @@ impl Ui {
         self.focus = if page == Confirm { Some(Back) } else { None };
         self.hover = None;
         self.hits.clear();
-        self.position();
-        self.redraw()
+        let target = self.layout();
+        self.present(before, target, None);
     }
     pub fn controls(&mut self) {
         unsafe {
@@ -489,7 +494,6 @@ impl Ui {
             Main => self.hide(),
             Confirm | ResultPage if self.hidden_before => {
                 self.hidden_before = false;
-                self.go(Main);
                 self.hide()
             }
             Preview | Suggest => self.go(Setup),
@@ -527,12 +531,7 @@ impl Ui {
             Edit(i) => unsafe {
                 SetFocus(self.edits[i]);
             },
-            Close => {
-                if self.page != Main {
-                    self.go(Main)
-                }
-                self.hide()
-            }
+            Close => self.hide(),
             Back => self.back(),
             Stop => {
                 self.cancel.store(true, Ordering::Relaxed);
@@ -582,12 +581,19 @@ impl Ui {
             }
             ShowApps => self.go(Apps),
             Expand(i) => {
+                self.finish_scene();
+                let before = self.before_change();
                 let id = self.apps[i].id.clone();
                 let opening = !self.expanded.remove(&id);
                 if opening {
                     self.expanded.insert(id);
                 }
-                self.position();
+                let target = self.layout();
+                let cut = self
+                    .hits
+                    .iter()
+                    .find(|h| h.action == act)
+                    .map(|h| h.rect.bottom);
                 if opening {
                     if let Some(hit) = self.hits.iter().find(|h| h.action == Expand(i)) {
                         let below = self.height - 12 - (hit.rect.bottom as f32 / self.scale) as i32;
@@ -613,6 +619,7 @@ impl Ui {
                         self.scroll += ((need + 36) / 37).min(visible_before);
                     }
                 }
+                self.present(before, target, cut.map(|y| (i, y, opening)));
             }
             Configure(i) => self.setup(self.apps[i].clone(), None),
             Plus => self.go(Add),

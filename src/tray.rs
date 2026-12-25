@@ -195,32 +195,48 @@ impl Ui {
             {
                 return;
             }
-            if self.busy.is_empty() {
-                PostMessageW(self.h, WM_DESTROY, 0, 0);
-            } else {
+            self.quit = true;
+            if !self.busy.is_empty() {
                 self.cancel.store(true, Ordering::Relaxed);
-                self.quit = true;
+            } else if IsWindowVisible(self.h) != 0 && self.motion {
+                self.hide();
+            } else {
+                PostMessageW(self.h, WM_DESTROY, 0, 0);
             }
         }
     }
-    pub fn hide(&self) {
-        unsafe {
-            ShowWindow(self.h, SW_HIDE);
-        }
-    }
     pub fn show(&mut self, page: ui::Page) {
+        if self.quit {
+            return;
+        }
         unsafe {
-            self.hidden_before = IsWindowVisible(self.h) == 0;
+            let opening = IsWindowVisible(self.h) == 0;
+            let reversing = self.closing() && self.page == page;
+            self.hidden_before = opening || self.closing();
+            if reversing {
+                self.fade(true);
+                SetForegroundWindow(self.h);
+                return;
+            }
+            self.finish_scene();
             if page == Main {
                 self.sort()
             }
             self.go(page);
+            if self.hidden_before {
+                self.fade(true);
+            }
             ShowWindow(self.h, SW_SHOW);
             SetForegroundWindow(self.h);
             SetFocus(self.h);
         }
     }
     pub fn position(&mut self) {
+        self.finish_scene();
+        let target = self.layout();
+        self.present(None, target, None);
+    }
+    pub fn layout(&mut self) -> RECT {
         unsafe {
             let id = NOTIFYICONIDENTIFIER {
                 cbSize: size_of::<NOTIFYICONIDENTIFIER>() as _,
@@ -241,7 +257,9 @@ impl Ui {
             let mut m = MONITORINFOEXW::default();
             m.monitorInfo.cbSize = size_of_val(&m) as _;
             if GetMonitorInfoW(monitor, &mut m.monitorInfo) == 0 {
-                return;
+                let mut current = RECT::default();
+                GetWindowRect(self.h, &mut current);
+                return current;
             }
             let mut mode = DEVMODEW::default();
             mode.dmSize = size_of_val(&mode) as _;
@@ -297,19 +315,7 @@ impl Ui {
             if !old.is_null() {
                 DeleteObject(old);
             }
-            SetWindowPos(
-                self.h,
-                HWND_TOPMOST,
-                panel.left,
-                panel.top,
-                w,
-                h,
-                SWP_NOACTIVATE,
-            );
-            let rad = px(29, self.scale);
-            SetWindowRgn(self.h, CreateRoundRectRgn(0, 0, w + 1, h + 1, rad, rad), 1);
-            self.controls();
-            self.redraw()
+            panel
         }
     }
     pub fn destroy(&self) {

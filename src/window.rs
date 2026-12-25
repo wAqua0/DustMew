@@ -121,9 +121,30 @@ impl Ui {
             self.tray_update(None);
             return Some(0);
         }
+        if self.scene.is_some()
+            && matches!(
+                msg,
+                WM_LBUTTONUP | WM_RBUTTONUP | WM_MOUSEWHEEL | WM_KEYDOWN
+            )
+        {
+            if self.closing() {
+                return Some(0);
+            }
+            // A click on a moving row must not activate a different target after layout.
+            let moving = self.moving_target((l >> 16) as i16 as i32);
+            self.finish_scene();
+            if moving && matches!(msg, WM_LBUTTONUP | WM_RBUTTONUP) {
+                return Some(0);
+            }
+        }
         match msg {
             WM_PAINT | WM_PRINTCLIENT => {
                 let frame_start = Instant::now();
+                let phase = if msg == WM_PAINT {
+                    self.step_scene()
+                } else {
+                    self.scene_phase()
+                };
                 let mut ps = PAINTSTRUCT::default();
                 let dc = if msg == WM_PAINT {
                     BeginPaint(h, &mut ps)
@@ -134,7 +155,9 @@ impl Ui {
                 GetClientRect(h, &mut rect);
                 if rect.right > 0 && rect.bottom > 0 {
                     let mut canvas = draw::Canvas::new(dc, rect.right, rect.bottom, self.scale);
-                    self.paint(&mut canvas);
+                    if !self.draw_scene(&canvas, rect.right, rect.bottom, phase) {
+                        self.paint(&mut canvas);
+                    }
                     if self.focus_edge != 0 {
                         let mut list = self.hits.iter().map(|h| h.action).filter(|a| {
                             matches!(
@@ -163,7 +186,8 @@ impl Ui {
                     }
                     if self.motion
                         && IsWindowVisible(h) != 0
-                        && (self.transition.is_some()
+                        && (self.scene.is_some()
+                            || self.transition.is_some()
                             || self.page == Page::Main && !self.busy.is_empty())
                     {
                         // Relative waitable timer deadlines are negative, in 100 ns units.
@@ -182,6 +206,7 @@ impl Ui {
             WM_CLOSE => self.act(Action::Close),
             WM_DESTROY => self.destroy(),
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                self.finish_scene();
                 if msg == WM_SETTINGCHANGE {
                     self.motion = motion_enabled();
                 }
@@ -334,7 +359,7 @@ pub unsafe fn run() {
         return;
     }
     let h = CreateWindowExW(
-        WS_EX_TOOLWINDOW,
+        WS_EX_TOOLWINDOW | WS_EX_LAYERED,
         name.as_ptr(),
         wide("Slate").as_ptr(),
         WS_POPUP | WS_CLIPCHILDREN,
@@ -350,6 +375,7 @@ pub unsafe fn run() {
     if h.is_null() {
         return;
     }
+    SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
     InitCommonControls();
     let tooltip = CreateWindowExW(
         WS_EX_TOPMOST,
@@ -430,6 +456,7 @@ pub unsafe fn run() {
         focus_edge: 0,
         hover: None,
         motion: motion_enabled(),
+        scene: None,
         frame_timer: null_mut(),
         refresh_hz: 60,
         transition: None,
