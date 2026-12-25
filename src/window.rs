@@ -272,6 +272,7 @@ impl Ui {
                 3 => self.tray_update(None),
                 6 => self.driver_tick(),
                 7 => self.log_tick(),
+                8 => self.archive_tick(),
                 4 => {
                     KillTimer(h, 4);
                     self.finish()
@@ -507,6 +508,7 @@ pub unsafe fn run() {
     }
     SetTimer(h, 1, 1800000, None);
     ui.schedule_logs();
+    ui.schedule_archives();
     if ui.pref.nvidia && !ui.path.fixture {
         SetTimer(h, 6, 30000, None);
     }

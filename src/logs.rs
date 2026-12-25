@@ -107,7 +107,50 @@ fn remove_checked(
     if stamp != file.stamp || identity(dir, true) != Some(folder) {
         return Err("Журнал изменился.");
     }
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_SYSTEM,
+    };
+    let attrs = handle
+        .metadata()
+        .map_err(|_| "Не удалось проверить журнал.")?
+        .file_attributes();
+    if attrs & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY) != 0 {
+        return Err("Защищённый файл.");
+    }
     delete(handle)
+}
+
+const MONTH: u64 = 30 * 24 * 60 * 60 * 10_000_000;
+fn expired(name: &str, modified: u64, now: u64) -> bool {
+    modified > 0
+        && now.saturating_sub(modified) > MONTH
+        && log_name(name)
+        && !name.ends_with(".log")
+}
+fn clean_archives(paths: &Paths, dirs: BTreeMap<PathBuf, Id>, stop: &AtomicBool) -> usize {
+    let mut time = FILETIME::default();
+    unsafe {
+        windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime(&mut time);
+    }
+    let now = ((time.dwHighDateTime as u64) << 32) | time.dwLowDateTime as u64;
+    let mut count = 0;
+    for (dir, id) in dirs {
+        if !allowed(paths, &dir) || identity(&dir, true) != Some(id) {
+            continue;
+        }
+        for file in files(&dir) {
+            if stop.load(Ordering::Relaxed) {
+                return count;
+            }
+            if expired(&leaf(&file.path), file.stamp.time, now)
+                && remove_checked(paths, &dir, id, &file, cleaner::mark_delete).is_ok()
+            {
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 type Snapshot = BTreeMap<PathBuf, BTreeSet<Id>>;
@@ -154,14 +197,64 @@ fn additions(before: &Snapshot, after: &Snapshot) -> Option<String> {
 pub struct Monitor {
     previous: Option<Snapshot>,
     job: Option<std::thread::JoinHandle<Snapshot>>,
+    archive_job: Option<std::thread::JoinHandle<usize>>,
+    stop: Arc<AtomicBool>,
 }
 
 impl ui::Ui {
+    pub fn schedule_archives(&mut self) {
+        self.logs.stop.store(true, Ordering::Relaxed);
+        unsafe {
+            KillTimer(self.h, 8);
+            if !self.path.fixture && !self.pref.archives.is_empty() {
+                SetTimer(self.h, 8, 30000, None);
+            }
+        }
+    }
+    pub fn archive_tick(&mut self) {
+        if self.quit || self.path.fixture || self.pref.archives.is_empty() {
+            return;
+        }
+        if let Some(job) = &self.logs.archive_job {
+            if !job.is_finished() {
+                return;
+            }
+            let n = self
+                .logs
+                .archive_job
+                .take()
+                .unwrap()
+                .join()
+                .unwrap_or_default();
+            if n > 0 && self.pref.notify {
+                self.cleanup_balloon = false;
+                self.tray_update(Some(&format!("Удалено старых архивов журналов: {n}")));
+            }
+            if !self.logs.stop.load(Ordering::Relaxed) {
+                unsafe {
+                    SetTimer(self.h, 8, 86400000, None);
+                }
+                return;
+            }
+        }
+        let dirs = self.pref.archives.clone();
+        let paths = self.path.clone();
+        self.logs.stop = Arc::default();
+        let stop = self.logs.stop.clone();
+        self.logs.archive_job = Some(std::thread::spawn(move || {
+            clean_archives(&paths, dirs, &stop)
+        }));
+        unsafe {
+            SetTimer(self.h, 8, 1000, None);
+        }
+    }
+
     pub fn schedule_logs(&mut self) {
         unsafe {
             KillTimer(self.h, 7);
         }
-        self.logs = Monitor::default();
+        self.logs.previous = None;
+        self.logs.job = None;
         if self.pref.log_alerts {
             self.log_tick();
         }
@@ -197,6 +290,54 @@ impl ui::Ui {
             }
         }
     }
+    fn archive_menu(&mut self) {
+        let mut dirs = folders(&self.path, &self.pref.log_folders);
+        for dir in self.pref.archives.keys() {
+            if !dirs.contains(dir) {
+                dirs.push(dir.clone());
+            }
+        }
+        if dirs.is_empty() {
+            self.warn("Папки журналов не найдены.");
+            return;
+        }
+        let items = dirs
+            .iter()
+            .enumerate()
+            .map(|(i, dir)| {
+                let mode = if self.pref.archives.contains_key(dir) {
+                    "Отключить"
+                } else {
+                    "Включить…"
+                };
+                (
+                    i + 1,
+                    format!("{}  •  {}", mode, dir.display()).replace('&', "&&"),
+                    true,
+                )
+            })
+            .collect();
+        let selected = tray::popup(self.h, items);
+        if selected == 0 {
+            return;
+        }
+        let dir = &dirs[selected - 1];
+        let mut next = self.pref.clone();
+        if next.archives.remove(dir).is_none() {
+            let Some(id) = identity(dir, true) else {
+                return;
+            };
+            if !self.confirm_action(&format!("Ежедневно удалять без корзины архивы .log.old и .log.N старше 30 дней?\n\n{}\n\nОбычные .log останутся. Первая проверка через 30 секунд.",dir.display())){return;}
+            next.archives.insert(dir.clone(), id);
+        }
+        if next.save(&self.path).is_err() {
+            self.warn("Не удалось сохранить настройки.");
+            return;
+        }
+        self.pref = next;
+        self.schedule_archives();
+    }
+
     fn review_logs(&mut self) {
         let dirs = folders(&self.path, &self.pref.log_folders);
         if dirs.is_empty() {
@@ -296,6 +437,14 @@ impl ui::Ui {
         let mut items = vec![
             (1, toggle.into(), true),
             (3, "Просмотр и удаление по приложениям…".into(), true),
+            (
+                4,
+                format!(
+                    "Автоочистка архивов старше 30 дней…\t{}",
+                    self.pref.archives.len()
+                ),
+                true,
+            ),
             (2, "Добавить папку Log или Logs…".into(), true),
         ];
         for (i, dir) in self.pref.log_folders.iter().enumerate() {
@@ -308,6 +457,7 @@ impl ui::Ui {
         match tray::popup(self.h, items) {
             1 => self.pref.log_alerts = !self.pref.log_alerts,
             3 => return self.review_logs(),
+            4 => return self.archive_menu(),
             2 => {
                 let Some(dir) = (unsafe { discovery::pick(self.h, "") }) else {
                     return;
@@ -321,6 +471,8 @@ impl ui::Ui {
             n if n >= 10 => {
                 if let Some(dir) = self.pref.log_folders.iter().nth(n - 10).cloned() {
                     self.pref.log_folders.remove(&dir);
+                    self.pref.archives.remove(&dir);
+                    self.schedule_archives();
                 }
             }
             _ => return,
@@ -358,17 +510,35 @@ mod regression {
         assert!(!Prefs::default().log_alerts);
     }
     #[test]
+    fn archives_are_opt_in_and_must_be_rotated_and_old() {
+        assert!(Prefs::default().archives.is_empty());
+        for name in ["app.log.1", "app.log.old", "app.log.234"] {
+            assert!(expired(name, 1, MONTH + 2));
+            assert!(!expired(name, 1, MONTH + 1));
+            assert!(!expired(name, 0, MONTH + 2));
+            assert!(!expired(name, MONTH + 10, MONTH));
+        }
+        for name in [
+            "app.log",
+            "app.log.",
+            "app.log.txt",
+            "audit.log.1",
+            "security.log.old",
+            "app.evtx",
+        ] {
+            assert!(!expired(name, 1, MONTH + 2));
+        }
+    }
+    #[test]
     fn revalidate_before_manual_removal_without_deleting() {
-        let paths = Paths::fixture(
-            std::env::temp_dir().join(format!(
+        let paths = Paths::fixture(std::env::temp_dir().join(format!(
                 "log-test-{}-{:?}",
                 std::process::id(),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap()
                     .as_nanos()
-            )),
-        );
+            )));
         let dir = paths.local.join(r"Example\Logs");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("example.log");
