@@ -126,6 +126,13 @@ pub struct Scan {
     pub complete: bool,
 }
 impl Scan {
+    pub fn cleanup_ids(&self, prefs: &Prefs) -> BTreeSet<String> {
+        self.rules
+            .iter()
+            .filter(|r| r.included(prefs))
+            .map(|r| r.id.clone())
+            .collect()
+    }
     pub fn selected(&self, sel: &BTreeSet<String>) -> (u64, u64) {
         self.rules
             .iter()

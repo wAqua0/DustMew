@@ -114,7 +114,7 @@ impl Ui {
             copy(
                 &mut d.szTip,
                 &format!(
-                    "Slate · {label}\nВыбрано: {}\nПроверка: {}",
+                    "Slate · {label}\nК очистке: {}\nПроверка: {}",
                     size(n),
                     if self.last.is_empty() {
                         "не завершена"
@@ -158,7 +158,7 @@ impl Ui {
         } else {
             items.push((
                 2,
-                format!("Очистить выбранное…\t{}", size(bytes)),
+                format!("Очистить…\t{}", size(bytes)),
                 n > 0 && self.busy.is_empty() && self.page != Confirm,
             ))
         }
@@ -257,10 +257,18 @@ impl Ui {
             let gap = px(12, raw as f32 / 96.);
             let space = r.bottom - r.top - 2 * gap;
             self.scale = (raw as f32 / 96.)
-                .min((r.right - r.left - 2 * gap) as f32 / 440.)
-                .min(space as f32 / 540.);
+                .min((r.right - r.left - 2 * gap) as f32 / self.width() as f32)
+                .min(
+                    space as f32
+                        / if self.page == Main {
+                            view::MAIN_HEIGHT as f32
+                        } else {
+                            540.
+                        },
+                );
             self.height = match self.page {
-                Main => self.main_height().min((space as f32 / self.scale) as i32),
+                Main => view::MAIN_HEIGHT,
+                Apps => self.apps_height().min((space as f32 / self.scale) as i32),
                 Palette => 196,
                 Add => 230,
                 Setup => 478,
@@ -268,7 +276,7 @@ impl Ui {
                 Confirm => 418,
                 _ => 540,
             };
-            let w = px(440, self.scale);
+            let w = px(self.width(), self.scale);
             let h = px(self.height, self.scale);
             let panel = panel_rect(r, self.origin.x, w, h, gap);
             let old = self.editfont;

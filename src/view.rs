@@ -1,7 +1,15 @@
 use super::*;
 use draw::*;
 use ui::{Action, Action::*, Hit, Page::*, Ui};
+pub const MAIN_HEIGHT: i32 = 378;
 impl Ui {
+    pub fn width(&self) -> i32 {
+        if self.page == Main {
+            400
+        } else {
+            440
+        }
+    }
     fn hit(&mut self, c: &Canvas, a: Action, x: i32, y: i32, w: i32, h: i32, tip: &str) {
         self.hits.push(Hit {
             rect: c.rect(x, y, w, h),
@@ -85,37 +93,37 @@ impl Ui {
         let r = &scan.rules[i];
         let stat = &scan.stats[i];
         let title = r.title.clone();
-        let selected = self.pref.selected.contains(&r.id);
+        let selected = r.included(&self.pref);
+        let automatic = r.automatic();
         let value = if stat.status.is_empty() {
             size(stat.bytes)
         } else {
             stat.status.clone()
         };
-        let (x, h, sz) = if system { (20, 35, 17) } else { (55, 30, 15) };
-        self.hit(c, Category(i), x - 5, y, 426 - x, h, "");
-        c.check(
-            x + 3,
-            y + (h - 21) / 2,
-            selected as u8,
-            self.phase(Category(i)),
-        );
+        let (x, h, sz) = if system { (12, 35, 16) } else { (50, 30, 15) };
+        self.hit(c, Category(i), x, y, self.width() - 12 - x, h, "");
         if system {
-            c.system(i, y + 5)
+            c.system(i, y + 5);
+            c.switch(330, y + 5, selected, self.phase(Category(i)));
+        } else if automatic {
+            c.fill(65, y + 13, 5, 5, 2, MUTED);
+        } else {
+            c.check(57, y + 4, selected as u8, self.phase(Category(i)));
         }
         c.label(
             &title,
-            if system { 111 } else { 90 },
+            if system { 56 } else { 90 },
             y,
-            if system { 210 } else { 199 },
+            if system { 164 } else { 199 },
             h,
             sz,
             if system { WHITE } else { SOFT },
         );
         c.text(
             &value,
-            if system { 318 } else { 287 },
+            if system { 222 } else { 287 },
             y,
-            if system { 102 } else { 111 },
+            if system { 94 } else { 111 },
             h,
             if value.chars().count() > 10 { 12 } else { sz },
             600,
@@ -125,12 +133,12 @@ impl Ui {
     }
     fn list_top(&self) -> i32 {
         if self.apps.len() > 8 {
-            225
+            134
         } else {
-            194
+            103
         }
     }
-    fn main_rows(&self, filter: &str) -> Vec<(Action, i32)> {
+    fn app_rows(&self, filter: &str) -> Vec<(Action, i32)> {
         let mut rows = vec![];
         if let Some(scan) = &self.scan {
             let filter = filter.to_lowercase();
@@ -154,38 +162,38 @@ impl Ui {
         }
         rows
     }
-    pub fn main_height(&self) -> i32 {
+    pub fn apps_height(&self) -> i32 {
         // Keep the search field stationary while the user types.
-        let rows: i32 = self.main_rows("").iter().map(|(_, height)| height).sum();
-        self.list_top() + rows + 12 + 192
+        let rows: i32 = self.app_rows("").iter().map(|(_, height)| height).sum();
+        (self.list_top() + rows + 16).max(168)
     }
     fn main_view(&mut self, c: &mut Canvas) {
         c.logo();
         c.text("Slate", 73, 5, 165, 47, 30, 700, WHITE, 0);
         if self.busy.is_empty() {
-            c.text(&self.notice, 215, 8, 121, 42, 13, 400, MUTED, DT_RIGHT);
+            c.text(&self.notice, 175, 8, 121, 42, 13, 400, MUTED, DT_RIGHT);
         } else {
             let seconds = if self.motion {
                 self.busy_since.elapsed().as_secs_f32()
             } else {
                 0.
             };
-            c.loader(249, 29, seconds);
-            c.label(self.busy, 266, 8, 78, 42, 14, LILAC);
+            c.loader(209, 29, seconds);
+            c.label(self.busy, 226, 8, 78, 42, 14, LILAC);
         }
-        self.hit(c, Icons, 348, 10, 35, 36, "Значки в трее");
-        c.fill(354, 17, 22, 22, 11, WHITE);
-        c.fill(356, 19, 18, 18, 9, BG);
-        c.fill(365, 30, 12, 10, 5, BG);
-        c.line(365, 30, 374, 30, 1.8, WHITE);
-        c.line(365, 30, 367, 38, 1.8, WHITE);
-        for (x, y) in [(358, 25), (362, 21), (367, 21), (371, 25)] {
+        self.hit(c, Icons, 308, 10, 35, 36, "Значки в трее");
+        c.fill(314, 17, 22, 22, 11, WHITE);
+        c.fill(316, 19, 18, 18, 9, BG);
+        c.fill(325, 30, 12, 10, 5, BG);
+        c.line(325, 30, 334, 30, 1.8, WHITE);
+        c.line(325, 30, 327, 38, 1.8, WHITE);
+        for (x, y) in [(318, 25), (322, 21), (327, 21), (331, 25)] {
             c.fill(x, y, 3, 3, 1, WHITE)
         }
-        self.hit(c, Close, 394, 10, 34, 36, "Скрыть");
-        c.line(404, 21, 418, 35, 1.9, WHITE);
-        c.line(418, 21, 404, 35, 1.9, WHITE);
-        let top = 58;
+        self.hit(c, Close, 354, 10, 34, 36, "Скрыть");
+        c.line(364, 21, 378, 35, 1.9, WHITE);
+        c.line(378, 21, 364, 35, 1.9, WHITE);
+        let top = 54;
         if self.scan.is_some() {
             for i in 0..3 {
                 self.row(c, i, top + i as i32 * 35, true)
@@ -201,32 +209,79 @@ impl Ui {
                 },
                 24,
                 65,
-                390,
+                350,
                 60,
                 17,
                 MUTED,
             )
         }
+        let app_size = self
+            .scan
+            .as_ref()
+            .map(|scan| {
+                size(
+                    scan.rules
+                        .iter()
+                        .zip(&scan.stats)
+                        .filter(|(r, _)| r.owner != "system" && r.included(&self.pref))
+                        .map(|(_, stat)| stat.bytes)
+                        .sum(),
+                )
+            })
+            .unwrap_or_else(|| "…".into());
+        self.hit(c, ShowApps, 12, 159, 376, 36, "");
+        for i in 0..4 {
+            c.fill(22 + i % 2 * 13, 165 + i / 2 * 13, 10, 10, 3, LILAC);
+        }
+        c.label("Кэш приложений", 56, 159, 164, 36, 16, WHITE);
+        c.text(&app_size, 222, 159, 94, 36, 16, 600, SOFT, DT_RIGHT);
+        c.label("Авто", 332, 159, 38, 36, 14, LILAC);
+        c.line(375, 173, 379, 177, 1.7, LILAC);
+        c.line(379, 177, 375, 181, 1.7, LILAC);
+        c.fill(13, 203, 374, 54, 13, 0x41415c);
+        c.fill(14, 204, 372, 52, 12, 0x262636);
+        c.label("К очистке", 24, 203, 148, 54, 21, WHITE);
+        let amount = self
+            .scan
+            .as_ref()
+            .map(|_| size(self.total().0))
+            .unwrap_or_else(|| "…".into());
+        c.text(&amount, 172, 203, 203, 54, 26, 700, LILAC, DT_RIGHT);
+        for (i, (s, on)) in [
+            ("Уведомления", self.pref.notify),
+            ("Подтверждать удаление", self.pref.confirm),
+            ("Автозагрузка", self.pref.startup),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let y = 264 + i as i32 * 34;
+            self.hit(c, Switch(i), 12, y, 376, 34, "");
+            c.label(s, 20, y, 300, 34, 16, WHITE);
+            c.switch(330, y + 5, *on, self.phase(Switch(i)));
+        }
+    }
+    fn apps_view(&mut self, c: &mut Canvas) {
         self.hit(
             c,
             Plus,
             15,
-            164,
+            70,
             218,
             27,
             "Добавить программу или настроить папку",
         );
-        c.fill(24, 168, 18, 18, 9, 0x383854);
-        c.line(29, 177, 37, 177, 1.6, LILAC);
-        c.line(33, 173, 33, 181, 1.6, LILAC);
-        c.label("Добавить приложение", 53, 163, 180, 28, 14, LILAC);
+        c.fill(24, 74, 18, 18, 9, 0x383854);
+        c.line(29, 83, 37, 83, 1.6, LILAC);
+        c.line(33, 79, 33, 87, 1.6, LILAC);
+        c.label("Добавить приложение", 53, 69, 180, 28, 14, LILAC);
         if self.apps.len() > 8 {
-            self.hit(c, Edit(0), 21, 189, 398, 31, "");
-            c.fill(21, 189, 398, 31, 6, FIELD);
+            self.hit(c, Edit(0), 21, 98, 398, 31, "");
+            c.fill(21, 98, 398, 31, 6, FIELD);
         }
         let start = self.list_top();
-        let bottom = self.height - 192;
-        let rows = self.main_rows(&self.filter);
+        let bottom = self.height - 12;
+        let rows = self.app_rows(&self.filter);
         let count = rows.len() as i32;
         let available = bottom - start - 3;
         let mut h = 0;
@@ -249,7 +304,6 @@ impl Ui {
                 Expand(i) => {
                     let a = self.apps[i].clone();
                     let mut n = 0;
-                    let mut checked = 0;
                     let mut bytes = 0;
                     let mut incomplete = false;
                     if let Some(scan) = &self.scan {
@@ -260,31 +314,19 @@ impl Ui {
                             .filter(|(r, _)| r.owner == a.id)
                         {
                             n += 1;
-                            checked += self.pref.selected.contains(&r.id) as i32;
-                            bytes += s.bytes;
+                            if r.included(&self.pref) {
+                                bytes += s.bytes;
+                            }
                             incomplete |= !s.status.is_empty();
                         }
                     }
-                    self.hit(c, Parent(i), 15, y, 37, hh, "");
-                    self.hit(c, act, 52, y, 371, hh, "");
-                    c.check(
-                        23,
-                        y + 8,
-                        if checked == 0 {
-                            0
-                        } else if checked == n {
-                            1
-                        } else {
-                            2
-                        },
-                        self.phase(Parent(i)),
-                    );
-                    self.ico(c, &a, 65, y + 4, 29);
+                    self.hit(c, act, 15, y, 408, hh, "");
+                    self.ico(c, &a, 21, y + 4, 29);
                     c.label(
                         &a.name,
-                        111,
+                        63,
                         y,
-                        if n == 0 { 157 } else { 196 },
+                        if n == 0 { 196 } else { 235 },
                         hh,
                         17,
                         WHITE,
@@ -331,39 +373,18 @@ impl Ui {
                 0x747478,
             );
         }
-        c.fill(14, bottom, 412, 59, 13, 0x41415c);
-        c.fill(15, bottom + 1, 410, 57, 12, 0x262636);
-        c.text("Выбрано", 28, bottom, 160, 59, 22, 600, WHITE, 0);
-        let amount = if self.scan.is_some() {
-            size(self.total().0)
-        } else {
-            "…".into()
-        };
-        c.text(&amount, 189, bottom, 222, 59, 27, 700, LILAC, DT_RIGHT);
-        for (i, (s, on)) in [
-            ("Уведомления", self.pref.notify),
-            ("Подтверждать удаление", self.pref.confirm),
-            ("Автозагрузка", self.pref.startup),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let y = bottom + 70 + i as i32 * 37;
-            self.hit(c, Switch(i), 14, y, 411, 36, "");
-            c.label(s, 20, y, 335, 36, 17, WHITE);
-            c.switch(369, y + 6, *on, self.phase(Switch(i)));
-        }
     }
     pub fn paint(&mut self, c: &mut Canvas) {
         let h = self.height;
         self.hits.clear();
-        c.fill(0, 0, 440, h, 0, 0x737378);
-        c.fill(1, 1, 438, h - 2, 14, BG);
+        c.fill(0, 0, self.width(), h, 0, 0x737378);
+        c.fill(1, 1, self.width() - 2, h - 2, 14, BG);
         if self.page == Main {
             self.main_view(c);
             return;
         }
         let title = match self.page {
+            Apps => "Кэш приложений",
             Add => "Добавить приложение",
             Installed => "Из установленных",
             Setup => "Настроить очистку",
@@ -388,6 +409,7 @@ impl Ui {
         c.line(416, 23, 402, 37, 1.8, WHITE);
         c.line(22, 58, 418, 58, 1., 0x48484c);
         match self.page {
+            Apps => self.apps_view(c),
             Add => {
                 for (i, (ext, s)) in [
                     ("", "Из установленных"),
@@ -640,7 +662,7 @@ impl Ui {
                     WHITE,
                 );
                 c.fill(22, 94, 396, h - 207, 6, FIELD);
-                c.label("Выбрано", 22, h - 105, 160, 32, 18, WHITE);
+                c.label("К очистке", 22, h - 105, 160, 32, 18, WHITE);
                 c.text(
                     &size(self.total().0),
                     179,

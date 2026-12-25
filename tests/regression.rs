@@ -1,6 +1,63 @@
 use super::*;
 
 #[test]
+fn automatic_app_caches_keep_system_and_custom_choices_separate() {
+    let p = fixture();
+    let apps = ["chrome", "edge", "vscode", "gradle", "firefox"].map(|id| App {
+        id: id.into(),
+        ..Default::default()
+    });
+    let mut prefs = Prefs::default();
+    let mut rules = rules(&p, &prefs, &apps);
+    rules.push(Rule {
+        id: "custom.test".into(),
+        owner: "chrome".into(),
+        kind: "custom".into(),
+        ..Default::default()
+    });
+    let scan = scanner::Scan {
+        stats: vec![
+            scanner::Stat {
+                bytes: 42,
+                count: 1,
+                ..Default::default()
+            };
+            rules.len()
+        ],
+        rules,
+        file: File::create(p.home.join("empty")).unwrap(),
+        complete: true,
+    };
+    let auto = scan.cleanup_ids(&prefs);
+    assert_eq!(auto.len(), 9);
+    for id in [
+        "chrome.web",
+        "chrome.gpu",
+        "edge.code",
+        "vscode.vsix",
+        "gradle.build",
+        "firefox.web",
+    ] {
+        assert!(auto.contains(id));
+    }
+    assert_eq!(scan.selected(&auto), (378, 9));
+    prefs.selected = BTreeSet::from([
+        "chrome.web".into(),
+        "system.temp".into(),
+        "system.shader".into(),
+    ]);
+    let ids = scan.cleanup_ids(&prefs);
+    assert!(auto.is_subset(&ids));
+    assert!(!ids.contains("system.crash") && !ids.contains("custom.test"));
+    assert_eq!(scan.selected(&ids), (462, 11));
+    prefs.selected.remove("system.temp");
+    prefs.selected.insert("custom.test".into());
+    let ids = scan.cleanup_ids(&prefs);
+    assert!(ids.contains("custom.test") && !ids.contains("system.temp"));
+    assert_eq!(scan.selected(&ids), (462, 11));
+}
+
+#[test]
 fn panel_tracks_tray_and_grows_upward() {
     let work = RECT {
         left: 0,

@@ -8,6 +8,7 @@ use Page::*;
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum Page {
     Main,
+    Apps,
     Add,
     Installed,
     Setup,
@@ -25,7 +26,7 @@ pub enum Action {
     Change(usize),
     Reset(usize),
     Category(usize),
-    Parent(usize),
+    ShowApps,
     Expand(usize),
     Plus,
     Switch(usize),
@@ -121,7 +122,7 @@ impl Ui {
     pub fn total(&self) -> (u64, u64) {
         self.scan
             .as_ref()
-            .map(|s| s.selected(&self.pref.selected))
+            .map(|s| s.selected(&s.cleanup_ids(&self.pref)))
             .unwrap_or_default()
     }
     pub fn save(&mut self) {
@@ -227,7 +228,7 @@ impl Ui {
                 ));
                 self.hits.clear();
                 self.focus = None;
-                if self.page == Main && unsafe { IsWindowVisible(self.h) != 0 } {
+                if self.page == Apps && unsafe { IsWindowVisible(self.h) != 0 } {
                     self.position()
                 }
             }
@@ -276,7 +277,7 @@ impl Ui {
                     .zip(&scan.stats)
                     .filter(|(r, _)| r.owner == a.id)
                 {
-                    selected |= self.pref.selected.contains(&r.id);
+                    selected |= r.included(&self.pref);
                     total += s.bytes
                 }
                 (!selected, std::cmp::Reverse(total), a.name.to_lowercase())
@@ -287,7 +288,7 @@ impl Ui {
         let mut s = String::new();
         if let Some(scan) = &self.scan {
             for (r, v) in scan.rules.iter().zip(&scan.stats) {
-                if !self.pref.selected.contains(&r.id) {
+                if !r.included(&self.pref) || (r.automatic() && v.count == 0) {
                     continue;
                 }
                 let app = self
@@ -313,7 +314,7 @@ impl Ui {
             || self.scan.as_ref().is_some_and(|s| {
                 s.rules
                     .iter()
-                    .any(|r| r.custom.is_some() && self.pref.selected.contains(&r.id))
+                    .any(|r| r.custom.is_some() && r.included(&self.pref))
             })
         {
             self.path.trace(&format!("confirm {}", self.total().0));
@@ -327,17 +328,17 @@ impl Ui {
             return;
         }
         let Some(scan) = self.scan.take() else { return };
-        let selected = self.pref.selected.clone();
+        let selected = scan.cleanup_ids(&self.pref);
         let progress = self.progress.clone();
         self.start("Очистка", move |p, stop| {
             Reply::Cleaned(cleaner::clean(&p, scan, &selected, &stop, &progress).text())
         })
     }
     pub fn go(&mut self, page: Page) {
-        if self.page == Main {
+        if self.page == Apps {
             self.offset = self.scroll
         }
-        self.scroll = if page == Main { self.offset } else { 0 };
+        self.scroll = if page == Apps { self.offset } else { 0 };
         self.page = page;
         self.transition = None;
         self.focus = if page == Confirm { Some(Back) } else { None };
@@ -373,8 +374,8 @@ impl Ui {
                 );
             };
             match self.page {
-                Main if self.apps.len() > 8 => {
-                    configure(0, 31, 193, 375, 23, &self.filter, "Найти приложение")
+                Apps if self.apps.len() > 8 => {
+                    configure(0, 31, 102, 375, 23, &self.filter, "Найти приложение")
                 }
                 Installed => {
                     configure(0, 31, 77, 375, 23, "", "Найти приложение");
@@ -418,7 +419,7 @@ impl Ui {
             GetWindowTextW(h, buf.as_mut_ptr(), 160);
             let v = from_wide(&buf);
             match self.page {
-                Main => {
+                Apps => {
                     if v != self.filter {
                         self.filter = v;
                         self.scroll = 0;
@@ -471,7 +472,7 @@ impl Ui {
             self.pref.hidden.remove(&a.id);
             self.expanded.insert(a.id.clone());
             self.save();
-            self.go(Main);
+            self.go(Apps);
             self.refresh();
         } else {
             self.setup(a, None)
@@ -491,6 +492,10 @@ impl Ui {
             }
             Preview | Suggest => self.go(Setup),
             Installed => self.go(Add),
+            Add | Setup => {
+                self.draft = Draft::default();
+                self.go(Apps)
+            }
             _ => {
                 self.draft = Draft::default();
                 self.go(Main)
@@ -509,7 +514,7 @@ impl Ui {
                     | Reset(_)
                     | Switch(_)
                     | Category(_)
-                    | Parent(_)
+                    | ShowApps
                     | Expand(_)
                     | Edit(_)
             )
@@ -559,6 +564,10 @@ impl Ui {
             }
             Category(i) => {
                 if let Some(r) = self.scan.as_ref().and_then(|s| s.rules.get(i)) {
+                    if r.automatic() {
+                        self.context(act);
+                        return;
+                    }
                     if !self.pref.selected.remove(&r.id) {
                         if r.custom.is_some() && !r.active(&self.path) {
                             self.warn("Путь изменился. Откройте «Изменить правило» и проверьте папку заново.");
@@ -569,29 +578,7 @@ impl Ui {
                     self.save()
                 }
             }
-            Parent(i) => {
-                if let Some(scan) = &self.scan {
-                    let ids: Vec<_> = scan
-                        .rules
-                        .iter()
-                        .filter(|r| r.owner == self.apps[i].id && r.active(&self.path))
-                        .map(|r| r.id.clone())
-                        .collect();
-                    if ids.is_empty() {
-                        self.setup(self.apps[i].clone(), None);
-                        return;
-                    }
-                    let all = ids.iter().all(|id| self.pref.selected.contains(id));
-                    for id in ids {
-                        if all {
-                            self.pref.selected.remove(&id);
-                        } else {
-                            self.pref.selected.insert(id);
-                        }
-                    }
-                    self.save()
-                }
-            }
+            ShowApps => self.go(Apps),
             Expand(i) => {
                 let id = self.apps[i].id.clone();
                 let opening = !self.expanded.remove(&id);
@@ -601,8 +588,7 @@ impl Ui {
                 self.position();
                 if opening {
                     if let Some(hit) = self.hits.iter().find(|h| h.action == Expand(i)) {
-                        let below =
-                            self.height - 192 - (hit.rect.bottom as f32 / self.scale) as i32;
+                        let below = self.height - 12 - (hit.rect.bottom as f32 / self.scale) as i32;
                         let children = self
                             .scan
                             .as_ref()
@@ -738,7 +724,7 @@ impl Ui {
                 self.draft = Draft::default();
                 self.filter.clear();
                 self.offset = 0;
-                self.go(Main);
+                self.go(Apps);
                 self.refresh()
             }
             Delete => {
@@ -748,7 +734,7 @@ impl Ui {
                 }
             }
         }
-        if self.motion && matches!(act, Category(_) | Parent(_) | Switch(_) | Sub) {
+        if self.motion && matches!(act, Category(_) | Switch(_) | Sub) {
             self.transition = Some((act, Instant::now()));
         }
         self.redraw()
@@ -763,7 +749,7 @@ impl Ui {
         let mut custom = None;
         let mut app = None;
         let mut settings = None;
-        if let Choose(i) | Expand(i) | Parent(i) = a {
+        if let Choose(i) | Expand(i) = a {
             let target = if matches!(a, Choose(_)) {
                 &self.all[i]
             } else {
@@ -799,7 +785,7 @@ impl Ui {
                     items.push((2, "Убрать из списка".into(), true))
                 }
             }
-            Expand(i) | Parent(i) => {
+            Expand(i) => {
                 app = Some(self.apps[i].clone());
                 items.push((3, "Настроить очистку…".into(), true));
                 items.push((2, "Убрать из списка".into(), true));
@@ -827,7 +813,7 @@ impl Ui {
                     self.pref.custom.retain(|x| x.app.id != a.id);
                 }
                 self.save();
-                self.go(Main);
+                self.go(Apps);
                 self.refresh()
             }
             3 => {

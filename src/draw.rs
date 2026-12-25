@@ -269,7 +269,7 @@ impl Canvas {
         }
     }
     pub fn system(&self, i: usize, y: i32) {
-        let x = 68;
+        let x = 22;
         if i < 2 {
             self.fill(x, y, 18, 23, 3, SOFT);
             self.line(x + 11, y, x + 18, y + 7, 2., BG);

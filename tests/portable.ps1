@@ -144,29 +144,38 @@ try{
     Start-Sleep -Milliseconds 350
     if(![SlateTest]::IsWindowVisible($hwnd)){throw 'Second launch failed'}
     Save-Window 'settings'
-    Invoke-Click 374 29
+    $compact=[SlateTest]::Bounds($hwnd)
+    if($compact.R-$compact.X -ne 400 -or $compact.B-$compact.Y -ne 378){throw 'Wrong compact size'}
+    $auto=126357843+481283322+390MB
+    Wait-EventLog "total=$($auto+32638138+4096*$Files) "
+    Invoke-Click 324 29
     Save-Window 'icons'
     Invoke-Key 27
     Open-Menu
     Save-Window 'tray' $menu
     Invoke-Key 27
     if([SlateTest]::IsWindowVisible($menu)){throw 'Menu did not close'}
-    $collapsed=[SlateTest]::Bounds($hwnd)
-    Assert-NoRowTooltip 174 247
-    Assert-NoRowTooltip 33 247
     Assert-NoRowTooltip 174 79
-    Invoke-Click 174 283
+    Invoke-Click 355 71
+    Invoke-Click 355 106
+    Invoke-Click 355 141
+    Open-Menu
+    Wait-EventLog "menu $($auto+117553125+25496497)"
+    Invoke-Key 27
+    Invoke-Click 174 177
+    Save-Window 'apps'
+    $collapsed=[SlateTest]::Bounds($hwnd)
+    Assert-NoRowTooltip 174 159
+    Assert-NoRowTooltip 33 159
+    Invoke-Click 174 159
     Save-Window 'expanded'
     $expanded=[SlateTest]::Bounds($hwnd)
     if($expanded.B -ne $collapsed.B -or $expanded.X -ne $collapsed.X){throw 'Panel anchor moved'}
     if($expanded.Y -ne $collapsed.Y-119){throw 'Three categories and setup row should fit'}
-    Assert-NoRowTooltip 174 320
-    Invoke-Click 66 320
-    Save-Window 'partial'
-    Invoke-Click 66 320
-    Invoke-Click 174 283
+    Assert-NoRowTooltip 174 192
+    Invoke-Click 174 159
     if(([SlateTest]::Bounds($hwnd)).Y -ne $collapsed.Y){throw 'Panel did not shrink'}
-    Invoke-Click 88 176
+    Invoke-Click 88 83
     Invoke-Click 110 89
     Invoke-Click 98 131
     Save-Window 'setup'
@@ -185,12 +194,15 @@ try{
     if($prefs.pinned[0].name -ne 'Atlas'){throw 'Custom setup failed'}
     if(!(Test-Path "$data\Portable\Cache\sample.tmp")){throw 'Deleted on add'}
     Invoke-Click 410 29
+    Invoke-Click 371 29
     if([SlateTest]::IsWindowVisible($hwnd) -or $proc.HasExited){throw 'Hide failed'}
     Exit-Tray
     $dir=(New-Item -ItemType Directory -Path "$root\Moved").FullName
     Move-Item -LiteralPath $exe -Destination "$dir\Slate.exe"
     $exe="$dir\Slate.exe"
     $prefs.selected=@($prefs.selected | Where-Object {$_ -like 'custom.*'})
+    # Isolate the custom-folder confirmation test from automatic built-in caches.
+    $prefs.hidden=@('chrome','edge','vscode','gradle')
     $prefs.notify=$false
     $prefs.confirm=$false
     $prefs | ConvertTo-Json -Depth 6 | Set-Content $config -Encoding utf8NoBOM
@@ -215,6 +227,7 @@ try{
     if((Test-Path "$data\Portable\Cache\sample.tmp") -or !(Test-Path "$data\Portable\Cache\other.pdf") -or !(Test-Path "$data\Portable\Outside\keep.tmp")){throw 'Wrong deletion'}
     Exit-Tray
     '144' | Set-Content "$data\dpi"
+    $prefs.hidden=@()
     $prefs.pinned+=@(1..55|ForEach-Object {@{id="sample$_";name="Example $_";exe="$data\Portable\Atlas.exe";icon="$data\Portable\Atlas.exe"}})
     $prefs | ConvertTo-Json -Depth 6 | Set-Content $config -Encoding utf8NoBOM
     Rename-Item $log 'moved.log'
@@ -222,6 +235,9 @@ try{
     Wait-EventLog 'apps=60 '
     $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
     Send-Slate 32769 1 514
+    $compact=[SlateTest]::Bounds($hwnd)
+    if($compact.R-$compact.X -ne 600 -or $compact.B-$compact.Y -ne 567){throw 'App count changed compact size'}
+    Invoke-Click 260 265
     Send-Slate 522 (-120*65536) 0
     Save-Window 'scaled'
     Exit-Tray

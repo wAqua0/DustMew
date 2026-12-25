@@ -31,6 +31,12 @@ pub struct Rule {
     pub custom: Option<Custom>,
 }
 impl Rule {
+    pub fn automatic(&self) -> bool {
+        self.owner != "system" && self.kind != "custom" && self.custom.is_none()
+    }
+    pub fn included(&self, prefs: &Prefs) -> bool {
+        self.automatic() || prefs.selected.contains(&self.id)
+    }
     pub fn active(&self, p: &Paths) -> bool {
         if let Some(c) = &self.custom {
             return self.roots == [c.root.clone()]

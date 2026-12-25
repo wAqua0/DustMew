@@ -81,7 +81,6 @@ impl Ui {
                     | Action::Use(_)
                     | Action::Expand(_)
                     | Action::Configure(_)
-                    | Action::Parent(_)
                     | Action::Category(3..)
             )
         };
@@ -143,7 +142,6 @@ impl Ui {
                                     | Action::Use(_)
                                     | Action::Expand(_)
                                     | Action::Configure(_)
-                                    | Action::Parent(_)
                                     | Action::Category(3..)
                             )
                         });
@@ -223,7 +221,7 @@ impl Ui {
                 self.redraw()
             }
             WM_MOUSEWHEEL => {
-                if matches!(self.page, Page::Main | Page::Installed | Page::Suggest) {
+                if matches!(self.page, Page::Apps | Page::Installed | Page::Suggest) {
                     self.scroll =
                         (self.scroll - ((w >> 16) as i16 as i32).signum() * 2).clamp(0, self.limit);
                     self.hover = None;
@@ -233,7 +231,9 @@ impl Ui {
             }
             WM_KEYDOWN => self.key(w as _),
             WM_TIMER => match w {
-                1 if self.page == Page::Main && self.busy.is_empty() => self.refresh(),
+                1 if matches!(self.page, Page::Main | Page::Apps) && self.busy.is_empty() => {
+                    self.refresh()
+                }
                 2 if self.busy == "Очистка" => self.tray_update(None),
                 3 => self.tray_update(None),
                 4 => {
