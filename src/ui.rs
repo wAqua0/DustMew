@@ -39,6 +39,7 @@ pub enum Action {
     Save,
     Use(usize),
     Accept,
+    Clean,
     Delete,
     Stop,
     Prev,
@@ -312,17 +313,18 @@ impl Ui {
         }
         s
     }
+    pub fn custom_selected(&self) -> bool {
+        self.scan.as_ref().is_some_and(|s| {
+            s.rules
+                .iter()
+                .any(|r| r.custom.is_some() && r.included(&self.pref))
+        })
+    }
     pub fn ask(&mut self) {
         if !self.busy.is_empty() || self.total().1 == 0 {
             return;
         }
-        if self.pref.confirm
-            || self.scan.as_ref().is_some_and(|s| {
-                s.rules
-                    .iter()
-                    .any(|r| r.custom.is_some() && r.included(&self.pref))
-            })
-        {
+        if self.pref.confirm || self.custom_selected() {
             self.path.trace(&format!("confirm {}", self.total().0));
             self.show(Confirm);
         } else {
@@ -419,7 +421,9 @@ impl Ui {
                     }
                     configure(2, 30, 106, 380, h - 221, &text, "");
                 }
-                Confirm => configure(2, 30, 100, 380, h - 219, &self.summary(), ""),
+                Confirm if self.custom_selected() => {
+                    configure(2, 54, 118, 292, 108, &self.summary(), "")
+                }
                 ResultPage => configure(2, 30, 87, 380, h - 182, &self.result, ""),
                 _ => (),
             }
@@ -536,6 +540,7 @@ impl Ui {
             Edit(i) => unsafe {
                 SetFocus(self.edits[i]);
             },
+            Close if self.page == Confirm => self.back(),
             Close => self.hide(),
             Back => self.back(),
             Stop => {
@@ -741,6 +746,7 @@ impl Ui {
                 self.go(Apps);
                 self.refresh()
             }
+            Clean => self.ask(),
             Delete => {
                 if self.page == Confirm {
                     self.back();

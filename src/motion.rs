@@ -5,6 +5,7 @@ use ui::{Action, Ui};
 pub struct Frame {
     image: Canvas,
     bounds: RECT,
+    page: ui::Page,
 }
 
 enum Effect {
@@ -134,7 +135,11 @@ impl Ui {
             );
             SetViewportOrgEx(image.dc, 0, 0, null_mut());
         }
-        Frame { image, bounds }
+        Frame {
+            image,
+            bounds,
+            page: self.page,
+        }
     }
 
     pub fn before_change(&mut self) -> Option<Frame> {
@@ -350,6 +355,12 @@ impl Ui {
                         SRCCOPY,
                     );
                 }
+            } else if matches!(
+                (old.page, new.page),
+                (ui::Page::Main, ui::Page::Confirm) | (ui::Page::Confirm, ui::Page::Main)
+            ) {
+                old.blend(c.dc, 0, 1.);
+                new.blend(c.dc, 0, t);
             } else {
                 let dx = px(14, self.scale) as f32;
                 old.blend(c.dc, -(dx * t).round() as i32, 1. - 1.8 * t);

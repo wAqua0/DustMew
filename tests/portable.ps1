@@ -148,6 +148,17 @@ try{
     if($compact.R-$compact.X -ne 400 -or $compact.B-$compact.Y -ne 378){throw 'Wrong compact size'}
     $auto=126357843+481283322+390MB
     Wait-EventLog "total=$($auto+32638138+4096*$Files) "
+    $before=Get-Content $config -Raw
+    Invoke-Click 308 230
+    Wait-EventLog "confirm $($auto+32638138+4096*$Files)"
+    Save-Window 'panel-confirm'
+    $overlay=[SlateTest]::Bounds($hwnd)
+    if($compact.X -ne $overlay.X -or $compact.Y -ne $overlay.Y -or $compact.R -ne $overlay.R -or $compact.B -ne $overlay.B){throw 'Confirmation moved the panel'}
+    Invoke-Click 360 71
+    if((Get-Content $config -Raw) -ne $before){throw 'Clicked through confirmation'}
+    Invoke-Key 13
+    Start-Sleep -Milliseconds 180
+    if(!(Test-Path "$data\Local\Temp\recent.tmp")){throw 'Default action did not cancel'}
     Invoke-Click 324 29
     Save-Window 'icons'
     Invoke-Key 27
@@ -222,7 +233,7 @@ try{
     Invoke-Key 40
     Invoke-Key 40
     Invoke-Key 13
-    Invoke-Click 309 378
+    Invoke-Click 271 312
     Wait-EventLog 'total=0 '
     if((Test-Path "$data\Portable\Cache\sample.tmp") -or !(Test-Path "$data\Portable\Cache\other.pdf") -or !(Test-Path "$data\Portable\Outside\keep.tmp")){throw 'Wrong deletion'}
     Exit-Tray

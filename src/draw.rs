@@ -36,6 +36,8 @@ pub struct Canvas {
     g: *mut gp::GpGraphics,
     fonts: HashMap<(i32, i32), HFONT>,
     pub(crate) bmp: HBITMAP,
+    info: BITMAPINFO,
+    bits: *mut std::ffi::c_void,
     old: HGDIOBJ,
 }
 impl Canvas {
@@ -65,6 +67,8 @@ impl Canvas {
             g,
             fonts: HashMap::new(),
             bmp,
+            info,
+            bits,
             old,
         }
     }
@@ -176,6 +180,41 @@ impl Canvas {
             gp::GdipDeleteBrush(brush);
         }
     }
+    // Average small blocks of our own panel and interpolate them back to full size.
+    pub fn blur_panel(&self) {
+        unsafe {
+            let w = self.info.bmiHeader.biWidth;
+            let h = -self.info.bmiHeader.biHeight;
+            let (sw, sh) = (64, 60);
+            let small = Canvas::new(self.dc, sw, sh, 1.);
+            gp::GdipFlush(self.g, gp::FlushIntentionSync);
+            SetStretchBltMode(small.dc, HALFTONE);
+            SetBrushOrgEx(small.dc, 0, 0, null_mut());
+            if !small.bits.is_null()
+                && StretchBlt(small.dc, 0, 0, sw, sh, self.dc, 0, 0, w, h, SRCCOPY) != 0
+            {
+                GdiFlush();
+                let mut bitmap = null_mut();
+                if gp::GdipCreateBitmapFromGdiDib(&small.info, small.bits, &mut bitmap) == gp::Ok {
+                    gp::GdipSetInterpolationMode(self.g, gp::InterpolationModeBilinear);
+                    gp::GdipDrawImageRectI(self.g, bitmap.cast(), 0, 0, w, h);
+                    gp::GdipDisposeImage(bitmap.cast());
+                }
+            }
+            let mut shade = null_mut();
+            gp::GdipCreateSolidFill(0x700c0c14, &mut shade);
+            gp::GdipFillRectangle(self.g, shade.cast(), 0., 0., w as f32, h as f32);
+            gp::GdipDeleteBrush(shade.cast());
+        }
+    }
+
+    pub fn trash(&self, x: i32, y: i32, ink: u32, hot: bool) {
+        let lid = if hot { y - 1 } else { y + 2 };
+        self.fill(x, lid, 14, 2, 1, ink);
+        self.fill(x + 4, lid - 2, 6, 2, 1, ink);
+        self.fill(x + 2, y + 5, 10, 11, 2, ink);
+    }
+
     pub fn logo(&self) {
         unsafe {
             for (i, (x, y, w)) in [(22, 14, 14), (21, 23, 17), (28, 32, 14)]

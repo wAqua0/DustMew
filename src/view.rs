@@ -4,7 +4,7 @@ use ui::{Action, Action::*, Hit, Page::*, Ui};
 pub const MAIN_HEIGHT: i32 = 378;
 impl Ui {
     pub fn width(&self) -> i32 {
-        if self.page == Main {
+        if matches!(self.page, Main | Confirm) {
             400
         } else {
             440
@@ -240,13 +240,35 @@ impl Ui {
         c.line(379, 177, 375, 181, 1.7, LILAC);
         c.fill(13, 203, 374, 54, 13, 0x41415c);
         c.fill(14, 204, 372, 52, 12, 0x262636);
-        c.label("К очистке", 24, 203, 148, 54, 21, WHITE);
-        let amount = self
-            .scan
-            .as_ref()
-            .map(|_| size(self.total().0))
-            .unwrap_or_else(|| "…".into());
-        c.text(&amount, 172, 203, 203, 54, 26, 700, LILAC, DT_RIGHT);
+        let (bytes, count) = self.total();
+        let amount = if self.scan.is_some() {
+            size(bytes)
+        } else {
+            "…".into()
+        };
+        c.text(&amount, 26, 203, 199, 54, 25, 700, LILAC, 0);
+        let enabled = self.busy.is_empty() && count > 0;
+        let hot = enabled && (self.hover == Some(Clean) || self.focus == Some(Clean));
+        if enabled {
+            self.hit(c, Clean, 231, 209, 149, 42, "");
+        }
+        let ink = if enabled { BG } else { MUTED };
+        c.fill(
+            233,
+            211,
+            145,
+            38,
+            10,
+            if hot {
+                0xd5d6ff
+            } else if enabled {
+                LILAC
+            } else {
+                0x383845
+            },
+        );
+        c.trash(251, 222, ink, hot);
+        c.text("Очистить", 276, 211, 91, 38, 17, 700, ink, 0);
         for (i, (s, on)) in [
             ("Уведомления", self.pref.notify),
             ("Подтверждать удаление", self.pref.confirm),
@@ -374,13 +396,107 @@ impl Ui {
             );
         }
     }
+    fn confirmation(&mut self, c: &mut Canvas) {
+        c.blur_panel();
+        self.hits.clear();
+        // Custom rules keep the scrollable text control so the full paths remain readable.
+        let custom = self.custom_selected();
+        let rows = self
+            .scan
+            .iter()
+            .flat_map(|scan| scan.rules.iter().zip(&scan.stats))
+            .filter(|(r, stat)| !custom && stat.count > 0 && r.included(&self.pref))
+            .collect::<Vec<_>>();
+        let count = rows.len() as i32;
+        let inset = if custom {
+            0
+        } else {
+            (4 - count).clamp(0, 3) * 14
+        };
+        self.limit = (count - 4).max(0);
+        self.scroll = self.scroll.clamp(0, self.limit);
+        c.fill(25, 32 + inset, 350, 314 - 2 * inset, 18, 0x626273);
+        c.fill(26, 33 + inset, 348, 312 - 2 * inset, 17, BG);
+        c.text("Подтверждение", 46, 44 + inset, 260, 37, 23, 700, WHITE, 0);
+        c.label(
+            "Файлы будут удалены без корзины",
+            46,
+            78 + inset,
+            312,
+            25,
+            15,
+            SOFT,
+        );
+        c.fill(45, 110 + inset, 310, 124 - 2 * inset, 9, FIELD);
+        for (i, (rule, stat)) in rows
+            .into_iter()
+            .skip(self.scroll as usize)
+            .take(4)
+            .enumerate()
+        {
+            let y = 116 + inset + i as i32 * 28;
+            let name = match rule.owner.as_str() {
+                "chrome" => format!("Chrome · {}", rule.title),
+                "edge" => format!("Edge · {}", rule.title),
+                "firefox" => format!("Firefox · {}", rule.title),
+                _ => rule.title.clone(),
+            };
+            c.label(&name, 56, y, 192, 28, 14, WHITE);
+            c.text(&size(stat.bytes), 251, y, 88, 28, 14, 600, SOFT, DT_RIGHT);
+        }
+        if self.limit > 0 {
+            let thumb = (112 * 4 / count).max(12);
+            c.fill(
+                347,
+                116 + (112 - thumb) * self.scroll / self.limit,
+                3,
+                thumb,
+                1,
+                MUTED,
+            );
+        }
+        self.hit(c, Close, 325, 46 + inset, 34, 34, "");
+        c.line(336, 57 + inset, 348, 69 + inset, 1.8, SOFT);
+        c.line(348, 57 + inset, 336, 69 + inset, 1.8, SOFT);
+        c.label("К очистке", 46, 241 - inset, 130, 39, 17, WHITE);
+        c.text(
+            &size(self.total().0),
+            172,
+            241 - inset,
+            182,
+            39,
+            21,
+            700,
+            LILAC,
+            DT_RIGHT,
+        );
+        let y = 295 - inset;
+        self.button(c, Back, 43, y, 137, "Отмена", false);
+        let hot = self.hover == Some(Delete) || self.focus == Some(Delete);
+        let ink = if hot { 0x260d12 } else { 0xffa5aa };
+        self.hit(c, Delete, 188, y, 169, 35, "");
+        c.fill(
+            190,
+            y + 2,
+            165,
+            31,
+            15,
+            if hot { 0xff7c84 } else { 0x48262e },
+        );
+        c.trash(207, y + 9, ink, hot);
+        c.text("Удалить файлы", 230, y, 121, 35, 15, 600, ink, 0);
+    }
+
     pub fn paint(&mut self, c: &mut Canvas) {
         let h = self.height;
         self.hits.clear();
         c.fill(0, 0, self.width(), h, 0, 0x737378);
         c.fill(1, 1, self.width() - 2, h - 2, 14, BG);
-        if self.page == Main {
+        if matches!(self.page, Main | Confirm) {
             self.main_view(c);
+            if self.page == Confirm {
+                self.confirmation(c);
+            }
             return;
         }
         let title = match self.page {
@@ -390,21 +506,12 @@ impl Ui {
             Setup => "Настроить очистку",
             Preview => "Просмотр файлов",
             Suggest => "Найденные папки",
-            Confirm => "Подтвердите удаление",
             ResultPage => "Результат очистки",
             Palette => "Значки в трее",
             _ => "",
         };
         c.text(title, 22, 10, 371, 42, 23, 700, WHITE, 0);
-        self.hit(
-            c,
-            if self.page == Confirm { Close } else { Back },
-            392,
-            13,
-            34,
-            34,
-            "Назад",
-        );
+        self.hit(c, Back, 392, 13, 34, 34, "Назад");
         c.line(402, 23, 416, 37, 1.8, WHITE);
         c.line(416, 23, 402, 37, 1.8, WHITE);
         c.line(22, 58, 418, 58, 1., 0x48484c);
@@ -650,48 +757,6 @@ impl Ui {
                     }
                 }
                 self.button(c, Back, 22, h - 54, 396, "Вернуться к настройке", false)
-            }
-            Confirm => {
-                c.label(
-                    "Файлы будут удалены без корзины",
-                    23,
-                    63,
-                    395,
-                    30,
-                    17,
-                    WHITE,
-                );
-                c.fill(22, 94, 396, h - 207, 6, FIELD);
-                c.label("К очистке", 22, h - 105, 160, 32, 18, WHITE);
-                c.text(
-                    &size(self.total().0),
-                    179,
-                    h - 105,
-                    239,
-                    32,
-                    19,
-                    700,
-                    WHITE,
-                    DT_RIGHT,
-                );
-                self.button(c, Back, 20, h - 57, 187, "Отмена", false);
-                let hot = self.hover == Some(Delete) || self.focus == Some(Delete);
-                let y = h - 57;
-                let ink = if hot { 0x260d12 } else { 0xffa5aa };
-                self.hit(c, Delete, 217, y, 203, 35, "");
-                c.fill(
-                    219,
-                    y + 2,
-                    199,
-                    31,
-                    15,
-                    if hot { 0xff7c84 } else { 0x48262e },
-                );
-                let lid = y + if hot { 8 } else { 11 };
-                c.fill(251, lid, 14, 2, 1, ink);
-                c.fill(255, lid - 2, 6, 2, 1, ink);
-                c.fill(253, y + 14, 10, 11, 2, ink);
-                c.text("Удалить файлы", 273, y, 138, 35, 15, 600, ink, 0);
             }
             ResultPage => {
                 c.fill(22, 79, 396, h - 165, 6, FIELD);

@@ -317,20 +317,19 @@ impl Ui {
                 .min((r.right - r.left - 2 * gap) as f32 / self.width() as f32)
                 .min(
                     space as f32
-                        / if self.page == Main {
+                        / if matches!(self.page, Main | Confirm) {
                             view::MAIN_HEIGHT as f32
                         } else {
                             540.
                         },
                 );
             self.height = match self.page {
-                Main => view::MAIN_HEIGHT,
+                Main | Confirm => view::MAIN_HEIGHT,
                 Apps => self.apps_height().min((space as f32 / self.scale) as i32),
                 Palette => 196,
                 Add => 230,
                 Setup => 478,
                 ResultPage => 363,
-                Confirm => 418,
                 _ => 540,
             };
             let w = px(self.width(), self.scale);

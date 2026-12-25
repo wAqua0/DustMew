@@ -255,7 +255,10 @@ impl Ui {
                 self.redraw()
             }
             WM_MOUSEWHEEL => {
-                if matches!(self.page, Page::Apps | Page::Installed | Page::Suggest) {
+                if matches!(
+                    self.page,
+                    Page::Apps | Page::Installed | Page::Suggest | Page::Confirm
+                ) {
                     self.scroll =
                         (self.scroll - ((w >> 16) as i16 as i32).signum() * 2).clamp(0, self.limit);
                     self.hover = None;

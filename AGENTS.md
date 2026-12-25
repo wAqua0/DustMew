@@ -2,6 +2,8 @@
 
 Keep `woqua-bublik/Slate` private unless the owner explicitly requests a visibility change.
 
+Keep the current version for routine changes. At least every 10 commits since the last version review, review the changes and commit summaries together. Choose the appropriate release version, check the package, lockfile, manifest, README, binary path and checksum, and record the version and any summary corrections in the review commit. Include the current version in new commit summaries. Correct unpublished messages before pushing and preserve published history.
+
 Summarize each logical update in the GitHub commit history. State what was added, changed, or removed as applicable. Group related edits together and omit step-by-step activity logs.
 
 For Slate changes the owner asks you to implement, verify the change, review the staged diff, commit the relevant files and push to the tracked GitHub branch. Check that the remote contains the commit. Respect any request to keep a change local. Preserve unrelated edits and never force-push over remote work.
