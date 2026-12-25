@@ -220,6 +220,13 @@ impl Ui {
                     x: l as i16 as i32,
                     y: (l >> 16) as i16 as i32,
                 };
+                if msg == WM_LBUTTONUP
+                    && self.page == Page::Settings
+                    && pt.x < draw::px(view::SIDEBAR_X, self.scale)
+                {
+                    self.back();
+                    return Some(0);
+                }
                 let hit = self.hits.iter().find(|r| PtInRect(&r.rect, pt) != 0);
                 let a = hit.map(|it| it.action);
                 if msg == WM_MOUSEMOVE {

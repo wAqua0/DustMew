@@ -357,6 +357,24 @@ impl Ui {
                 }
             } else if matches!(
                 (old.page, new.page),
+                (ui::Page::Main, ui::Page::Settings) | (ui::Page::Settings, ui::Page::Main)
+            ) {
+                let (base, drawer, p) = if new.page == ui::Page::Settings {
+                    (old, new, t)
+                } else {
+                    (new, old, 1. - t)
+                };
+                let left = px(view::SIDEBAR_X, self.scale);
+                let shift = ((w - left) as f32 * (1. - p)).round() as i32;
+                base.blend(c.dc, 0, 1.);
+                let saved = SaveDC(c.dc);
+                IntersectClipRect(c.dc, 0, 0, left, h);
+                drawer.blend(c.dc, 0, p);
+                RestoreDC(c.dc, saved);
+                IntersectClipRect(c.dc, left + shift, 0, w, h);
+                drawer.blend(c.dc, shift, 1.);
+            } else if matches!(
+                (old.page, new.page),
                 (ui::Page::Main, ui::Page::Confirm) | (ui::Page::Confirm, ui::Page::Main)
             ) {
                 old.blend(c.dc, 0, 1.);

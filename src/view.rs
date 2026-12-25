@@ -3,6 +3,7 @@ use draw::*;
 use ui::{Action, Action::*, Hit, Page::*, Ui};
 pub const WIDTH: i32 = 400;
 pub const HEIGHT: i32 = 378;
+pub const SIDEBAR_X: i32 = 80;
 impl Ui {
     fn hit(&mut self, c: &Canvas, a: Action, x: i32, y: i32, w: i32, h: i32, tip: &str) {
         self.hits.push(Hit {
@@ -171,10 +172,8 @@ impl Ui {
             c.label(self.busy, 226, 8, 78, 42, 14, LILAC);
         }
         self.hit(c, OpenSettings, 308, 10, 35, 36, "Настройки");
-        for (x, y) in [(321, 21), (330, 28), (323, 35)] {
-            c.line(315, y, 336, y, 1.8, WHITE);
-            c.fill(x - 3, y - 3, 6, 6, 3, WHITE);
-            c.fill(x - 1, y - 1, 2, 2, 1, BG);
+        for y in [21, 28, 35] {
+            c.fill(315, y, 21, 2, 1, WHITE);
         }
         self.hit(c, Close, 354, 10, 34, 36, "Скрыть");
         c.line(364, 21, 378, 35, 1.9, WHITE);
@@ -270,6 +269,23 @@ impl Ui {
         }
     }
     fn settings_view(&mut self, c: &mut Canvas) {
+        self.main_view(c);
+        self.hits.clear();
+        c.blur_panel();
+        c.fill(
+            SIDEBAR_X,
+            1,
+            WIDTH - SIDEBAR_X - 1,
+            HEIGHT - 2,
+            14,
+            0x444451,
+        );
+        c.fill(SIDEBAR_X + 1, 1, WIDTH - SIDEBAR_X - 2, HEIGHT - 2, 14, BG);
+        c.text("Настройки", 104, 10, 224, 42, 23, 700, WHITE, 0);
+        self.hit(c, Back, 352, 13, 34, 34, "Назад");
+        c.line(362, 23, 376, 37, 1.8, WHITE);
+        c.line(376, 23, 362, 37, 1.8, WHITE);
+        c.line(104, 58, 378, 58, 1., 0x38383c);
         let idle = self.busy.is_empty();
         let check = if idle {
             "Проверить заново"
@@ -295,13 +311,13 @@ impl Ui {
         {
             let y = 66 + i as i32 * 41;
             if enabled {
-                self.hit(c, action, 14, y, 372, 40, "");
+                self.hit(c, action, 93, y, 293, 40, "");
             }
             c.label(
                 title,
-                23,
+                104,
                 y,
-                280,
+                224,
                 40,
                 16,
                 if enabled { WHITE } else { 0x81818a },
@@ -313,9 +329,9 @@ impl Ui {
                 c.line(371, y + 20, 366, y + 25, 1.7, LILAC);
             }
         }
-        c.line(22, 318, 378, 318, 1., 0x38383c);
-        self.hit(c, Quit, 14, 325, 372, 40, "");
-        c.label("Выйти из Slate", 23, 325, 260, 40, 16, SOFT);
+        c.line(104, 318, 378, 318, 1., 0x38383c);
+        self.hit(c, Quit, 93, 325, 293, 40, "");
+        c.label("Выйти из Slate", 104, 325, 260, 40, 16, SOFT);
     }
 
     fn driver_view(&mut self, c: &mut Canvas) {
@@ -662,8 +678,11 @@ impl Ui {
             }
             return;
         }
+        if self.page == Settings {
+            self.settings_view(c);
+            return;
+        }
         let title = match self.page {
-            Settings => "Настройки",
             DriverPage => "Драйвер NVIDIA",
             LogPage => "Журналы приложений",
             Apps => "Кэш приложений",
@@ -682,7 +701,6 @@ impl Ui {
         c.line(376, 23, 362, 37, 1.8, WHITE);
         c.line(22, 58, 378, 58, 1., 0x48484c);
         match self.page {
-            Settings => self.settings_view(c),
             DriverPage => self.driver_view(c),
             LogPage => self.logs_view(c),
             Apps => self.apps_view(c),

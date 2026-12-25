@@ -163,6 +163,10 @@ try{
     if(!(Test-Path "$data\Local\Temp\recent.tmp")){throw 'Default action did not cancel'}
     Invoke-Click 324 29
     Save-Window 'options'
+    Invoke-Click 30 180
+    Start-Sleep -Milliseconds 180
+    Invoke-Click 324 29
+    Start-Sleep -Milliseconds 180
     Invoke-Click 118 168
     Save-Window 'driver'
     if([SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32770'))){throw 'Unexpected driver dialog'}
