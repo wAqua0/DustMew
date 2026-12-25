@@ -80,6 +80,7 @@ pub struct Ui {
     pub pref: Prefs,
     pub driver: nvidia::Driver,
     pub logs: logs::Monitor,
+    pub hangs: hangs::Monitor,
     pub cleanup_balloon: bool,
     pub apps: Vec<App>,
     pub all: Vec<App>,

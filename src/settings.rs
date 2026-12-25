@@ -86,6 +86,7 @@ impl Paths {
 pub struct Prefs {
     pub notify: bool,
     pub nvidia: bool,
+    pub watch_hangs: bool,
     pub log_alerts: bool,
     pub log_folders: BTreeSet<PathBuf>,
     pub archives: BTreeMap<PathBuf, scanner::Id>,
@@ -102,6 +103,7 @@ impl Default for Prefs {
         Self {
             notify: true,
             nvidia: false,
+            watch_hangs: false,
             log_alerts: false,
             log_folders: Default::default(),
             archives: Default::default(),

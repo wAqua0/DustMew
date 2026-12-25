@@ -165,6 +165,12 @@ impl Ui {
         items.push((3, "Настройки".into(), true));
         items.push((7, "Драйвер NVIDIA…".into(), true));
         items.push((8, "Журналы приложений…".into(), true));
+        let hangs = if self.pref.watch_hangs {
+            "Отключить проверку зависаний"
+        } else {
+            "Сообщать о зависаниях…"
+        };
+        items.push((9, hangs.into(), true));
         if !self.result.is_empty() {
             items.push((4, "Результат очистки".into(), true))
         }
@@ -184,6 +190,11 @@ impl Ui {
             5 => self.exit(),
             7 => self.driver_menu(),
             8 => self.log_menu(),
+            9 => {
+                self.pref.watch_hangs = !self.pref.watch_hangs;
+                self.schedule_hangs();
+                self.save();
+            }
             _ => (),
         }
     }

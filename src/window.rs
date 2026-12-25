@@ -273,6 +273,7 @@ impl Ui {
                 6 => self.driver_tick(),
                 7 => self.log_tick(),
                 8 => self.archive_tick(),
+                9 => self.hang_tick(),
                 4 => {
                     KillTimer(h, 4);
                     self.finish()
@@ -438,6 +439,7 @@ pub unsafe fn run() {
         pref,
         driver: Default::default(),
         logs: Default::default(),
+        hangs: Default::default(),
         cleanup_balloon: false,
         apps: vec![],
         all: vec![],
@@ -509,6 +511,7 @@ pub unsafe fn run() {
     SetTimer(h, 1, 1800000, None);
     ui.schedule_logs();
     ui.schedule_archives();
+    ui.schedule_hangs();
     if ui.pref.nvidia && !ui.path.fixture {
         SetTimer(h, 6, 30000, None);
     }
