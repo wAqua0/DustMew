@@ -1,0 +1,9 @@
+/target/
+/tmp/
+/dist/
+/screenshots/
+/TEST-*.md
+/release/**
+!/release/*/
+!/release/*/dist/
+!/release/*/dist/Slate.exe

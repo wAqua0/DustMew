@@ -1,0 +1,219 @@
+param([int]$Files=4000)
+$ErrorActionPreference='Stop'
+if ((Get-Location).Path -ne (Split-Path $PSScriptRoot)) {throw 'Run from the Slate project root'}
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class SlateTest {
+    public delegate bool Callback(IntPtr h, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback,IntPtr extra);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h,out int pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h,int msg,IntPtr w,IntPtr l);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect rect);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpi);
+    [StructLayout(LayoutKind.Sequential)] public struct Rect{public int X,Y,R,B;}
+    public static Rect Bounds(IntPtr h){ Rect r;GetWindowRect(h,out r);return r; }
+    public static IntPtr Find(int owner,string prefix){
+        IntPtr found=IntPtr.Zero;
+        EnumWindows((h,k)=>{int pid;GetWindowThreadProcessId(h,out pid);if(pid==owner){
+        var s=new StringBuilder(160);GetClassName(h,s,160);if(s.ToString().StartsWith(prefix)){found=h;return false;}}
+        return true;},IntPtr.Zero);return found;
+    }
+}
+"@
+[void][SlateTest]::SetThreadDpiAwarenessContext(-4)
+$root=(New-Item -ItemType Directory -Path ("tmp\portable-"+[guid]::NewGuid().ToString('N').Substring(0,6))).FullName
+$dir=(New-Item -ItemType Directory -Path "$root\Only").FullName
+$data=(New-Item -ItemType Directory -Path "$root\Data").FullName
+Write-Output $root
+function Add-FixtureFile([string]$name,[long]$bytes){
+    $file=Join-Path $data $name
+    [void][IO.Directory]::CreateDirectory((Split-Path $file))
+    $stream=[IO.File]::Create($file)
+    try{$stream.SetLength($bytes)}finally{$stream.Dispose()}
+}
+Add-FixtureFile '.slate-fixture' 0
+Add-FixtureFile 'Local\Temp\recent.tmp' 32638138
+Add-FixtureFile 'Local\CrashDumps\a.dmp' 117553125
+Add-FixtureFile 'Local\D3DSCache\fx.bin' 25496497
+Add-FixtureFile 'Roaming\Code\CachedExtensionVSIXs\publisher.package-1.0.0.vsix' 126357843
+Add-FixtureFile '.gradle\caches\8.0\generated-gradle-jars\a.jar' 481283322
+foreach($name in 'Google\Chrome','Microsoft\Edge'){
+    $profile="Local\$name\User Data\Default"
+    Add-FixtureFile "$profile\Preferences" 2
+    Add-FixtureFile "$profile\Cache\Cache_Data\data_0" $(if($name -eq 'Google\Chrome'){240MB}else{80MB})
+    Add-FixtureFile "$profile\Code Cache\js\0123456789abcdef_0" 31MB
+    Add-FixtureFile "$profile\GPUCache\data_0" 4MB
+}
+Add-FixtureFile 'Portable\Cache\sample.tmp' 20480
+Add-FixtureFile 'Portable\Cache\other.pdf' 26
+Add-FixtureFile 'Portable\Outside\keep.tmp' 50
+Copy-Item "$env:SystemRoot\System32\where.exe" "$data\Portable\Atlas.exe"
+@(
+    @{name='Atlas';id='atlas';exe="$data\Portable\Atlas.exe";icon='C:\Program Files\Git\git-bash.exe'},
+    @{name='Google Chrome';id='chrome';icon='C:\Program Files\Google\Chrome\Application\chrome.exe'},
+    @{name='Microsoft Edge';id='edge';icon='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'},
+    @{name='Visual Studio Code';id='vscode';icon="$HOME\AppData\Local\Programs\Microsoft VS Code\Code.exe"}
+) | ConvertTo-Json | Set-Content "$data\apps.json" -Encoding utf8NoBOM
+[void][IO.Directory]::CreateDirectory("$data\Local\Slate")
+$config="$data\Local\Slate\settings.json"
+@{selected=@('system.temp','vscode.vsix');notify=$true;confirm=$true} | ConvertTo-Json | Set-Content $config -Encoding utf8NoBOM
+for($i=0;$i -lt $Files;$i++){Add-FixtureFile "Local\Temp\$i.tmp" 4096}
+$exe="$dir\Slate.exe"
+Copy-Item 'dist\Slate.exe' $exe
+function Start-SlateTest {
+    if(@(Get-ChildItem -Force $dir).Count -ne 1){throw 'Not a single-file launch'}
+    Start-Process -FilePath $exe -ArgumentList ('--fixture "'+$data+'"') -WorkingDirectory $dir -WindowStyle Hidden -PassThru
+}
+function Wait-EventLog([string]$match){
+    for($i=0;$i -lt 240;$i++){
+        if((Test-Path $log) -and (Select-String -Path $log -Pattern $match -Quiet)){return}
+        Start-Sleep -Milliseconds 50
+    }
+    throw "Timeout waiting for $match"
+}
+function Send-Slate([int]$msg,[int]$w,[int]$l){
+    if(![SlateTest]::PostMessageW($hwnd,$msg,$w,$l)){throw 'Window closed'}
+    Start-Sleep -Milliseconds 170
+}
+function Invoke-Click([int]$x,[int]$y){Send-Slate 514 0 ($y*65536+$x)}
+function Save-Window([string]$name,[IntPtr]$handle=$hwnd){
+    Start-Sleep -Milliseconds 200
+    $bounds=[SlateTest]::Bounds($handle)
+    $width=$bounds.R-$bounds.X
+    $height=$bounds.B-$bounds.Y
+    Write-Output "$name $width x $height"
+    $bitmap=[Drawing.Bitmap]::new($width,$height)
+    $g=[Drawing.Graphics]::FromImage($bitmap)
+    $dc=$g.GetHdc()
+    $success=[SlateTest]::PrintWindow($handle,$dc,2)
+    $g.ReleaseHdc($dc)
+    $g.Dispose()
+    if(!$success){throw "PrintWindow failed: $name"}
+    $bitmap.Save((Join-Path $PWD "screenshots\$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+}
+function Open-Menu{
+    Send-Slate 32769 1 517
+    $script:menu=[SlateTest]::Find($proc.Id,'#32768')
+    if(!$menu){throw 'No popup menu'}
+}
+function Invoke-Key([int]$k){Send-Slate 256 $k 0}
+function Exit-Tray{
+    Open-Menu
+    Invoke-Key 38
+    Invoke-Key 13
+    if(!$proc.WaitForExit(3500)){throw 'Failed tray exit'}
+    if($proc.ExitCode -ne 0){throw "Exit code $($proc.ExitCode)"}
+}
+$log="$data\events.log"
+try{
+    '96' | Set-Content "$data\dpi"
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    $proc=Start-SlateTest
+    Wait-EventLog 'tray true'
+    "Observed registration by $($timer.ElapsedMilliseconds) ms"
+    $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
+    if(!$hwnd -or [SlateTest]::IsWindowVisible($hwnd)){throw 'Startup state invalid'}
+    $peak=0
+    while(!(Select-String -Path $log -Pattern '^scan' -Quiet)){
+        $proc.Refresh();$peak=[Math]::Max([long]$peak,$proc.WorkingSet64)
+        if($timer.ElapsedMilliseconds -gt 30000){throw 'scan timed out'}
+        Start-Sleep -Milliseconds 10
+    }
+    $proc.Refresh()
+    "Scan sample peak $peak bytes. OS peak $($proc.PeakWorkingSet64) bytes"
+    $cpu=$proc.TotalProcessorTime
+    Start-Sleep -Seconds 5
+    $proc.Refresh()
+    "Idle 5s CPU $(($proc.TotalProcessorTime-$cpu).TotalMilliseconds) ms, WS $($proc.WorkingSet64), private $($proc.PrivateMemorySize64)"
+    $second=Start-SlateTest
+    if(!$second.WaitForExit(3000)){throw 'Second instance stayed alive'}
+    Start-Sleep -Milliseconds 350
+    if(![SlateTest]::IsWindowVisible($hwnd)){throw 'Second launch failed'}
+    Save-Window 'settings'
+    Invoke-Click 374 29
+    Save-Window 'icons'
+    Invoke-Key 27
+    Open-Menu
+    Save-Window 'tray' $menu
+    Invoke-Key 27
+    if([SlateTest]::IsWindowVisible($menu)){throw 'Menu did not close'}
+    Invoke-Click 174 283
+    Save-Window 'expanded'
+    Invoke-Click 66 247
+    Save-Window 'partial'
+    Invoke-Click 66 247
+    Invoke-Click 174 210
+    Invoke-Click 88 176
+    Invoke-Click 110 89
+    Invoke-Click 98 131
+    Save-Window 'setup'
+    Invoke-Click 96 128
+    Start-Sleep -Milliseconds 300
+    Invoke-Click 92 126
+    Save-Window 'setup-path'
+    Invoke-Click 99 431
+    Start-Sleep -Milliseconds 300
+    Save-Window 'preview'
+    Invoke-Click 208 501
+    Save-Window 'reviewed'
+    Invoke-Click 320 431
+    Start-Sleep -Milliseconds 550
+    $prefs=Get-Content $config -Raw | ConvertFrom-Json
+    if($prefs.pinned[0].name -ne 'Atlas'){throw 'Custom setup failed'}
+    if(!(Test-Path "$data\Portable\Cache\sample.tmp")){throw 'Deleted on add'}
+    Invoke-Click 410 29
+    if([SlateTest]::IsWindowVisible($hwnd) -or $proc.HasExited){throw 'Hide failed'}
+    Exit-Tray
+    $dir=(New-Item -ItemType Directory -Path "$root\Moved").FullName
+    Move-Item -LiteralPath $exe -Destination "$dir\Slate.exe"
+    $exe="$dir\Slate.exe"
+    $prefs.selected=@($prefs.selected | Where-Object {$_ -like 'custom.*'})
+    $prefs.notify=$false
+    $prefs.confirm=$false
+    $prefs | ConvertTo-Json -Depth 6 | Set-Content $config -Encoding utf8NoBOM
+    Rename-Item $log 'first.log'
+    $proc=Start-SlateTest
+    Wait-EventLog 'total=20480'
+    $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
+    Open-Menu
+    Invoke-Key 40
+    Invoke-Key 40
+    Invoke-Key 13
+    Wait-EventLog 'confirm 20480'
+    Save-Window 'confirm'
+    Invoke-Key 27
+    if(!(Test-Path "$data\Portable\Cache\sample.tmp")){throw 'Escape failed'}
+    Open-Menu
+    Invoke-Key 40
+    Invoke-Key 40
+    Invoke-Key 13
+    Invoke-Click 309 378
+    Wait-EventLog 'total=0 '
+    if((Test-Path "$data\Portable\Cache\sample.tmp") -or !(Test-Path "$data\Portable\Cache\other.pdf") -or !(Test-Path "$data\Portable\Outside\keep.tmp")){throw 'Wrong deletion'}
+    Exit-Tray
+    '144' | Set-Content "$data\dpi"
+    $prefs.pinned+=@(1..55|ForEach-Object {@{id="sample$_";name="Example $_";exe="$data\Portable\Atlas.exe";icon="$data\Portable\Atlas.exe"}})
+    $prefs | ConvertTo-Json -Depth 6 | Set-Content $config -Encoding utf8NoBOM
+    Rename-Item $log 'moved.log'
+    $proc=Start-SlateTest
+    Wait-EventLog 'apps=60 '
+    $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
+    Send-Slate 32769 1 514
+    Send-Slate 522 (-120*65536) 0
+    Save-Window 'scaled'
+    Exit-Tray
+    'PASS'
+}finally{
+    if($proc -and !$proc.HasExited){
+        $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
+        if($hwnd){[void][SlateTest]::PostMessageW($hwnd,31,0,0);Start-Sleep -Milliseconds 100;[void][SlateTest]::PostMessageW($hwnd,2,0,0)}
+    }
+    Get-Content "$data\*.log" -ErrorAction SilentlyContinue
+}

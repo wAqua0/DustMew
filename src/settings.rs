@@ -1,0 +1,159 @@
+use super::*;
+use winreg::{enums::*, RegKey};
+#[derive(Clone)]
+pub struct Paths {
+    pub home: PathBuf,
+    pub local: PathBuf,
+    pub roaming: PathBuf,
+    pub dir: PathBuf,
+    pub fixture: bool,
+    pub inspect: bool,
+}
+impl Paths {
+    pub fn fixture(home: PathBuf) -> Self {
+        let local = home.join("Local");
+        Self {
+            dir: local.join("Slate"),
+            local,
+            roaming: home.join("Roaming"),
+            home,
+            fixture: true,
+            inspect: false,
+        }
+    }
+    pub fn load() -> Option<Self> {
+        let args = std::env::args_os().collect::<Vec<_>>();
+        let inspect = args.len() == 3 && args[1] == "--inspect-installed";
+        if args.len() > 1 && !inspect {
+            if args.len() != 3 || args[1] != "--fixture" {
+                return None;
+            }
+            let path = PathBuf::from(&args[2]);
+            if !path.is_absolute() || !path.join(".slate-fixture").is_file() {
+                return None;
+            }
+            return Some(Self::fixture(path));
+        }
+        let env = |name| {
+            std::env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+        };
+        let local = env("LOCALAPPDATA")?;
+        Some(Self {
+            home: env("USERPROFILE")?,
+            roaming: env("APPDATA")?,
+            dir: if inspect {
+                PathBuf::from(&args[2])
+            } else {
+                local.join("Slate")
+            },
+            local,
+            fixture: false,
+            inspect,
+        })
+    }
+    pub fn trace(&self, s: &str) {
+        if self.fixture {
+            let _ = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(self.home.join("events.log"))
+                .and_then(|mut f| writeln!(f, "{s}"));
+        }
+    }
+    pub fn startup(&self, on: bool) -> io::Result<()> {
+        if self.fixture {
+            return Ok(());
+        }
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")?;
+        if on {
+            key.set_value(
+                "Slate",
+                &format!("\"{}\"", std::env::current_exe()?.display()),
+            )
+        } else {
+            match key.delete_value("Slate") {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                r => r,
+            }
+        }
+    }
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub notify: bool,
+    pub confirm: bool,
+    pub startup: bool,
+    pub selected: BTreeSet<String>,
+    pub pinned: Vec<App>,
+    pub hidden: BTreeSet<String>,
+    #[serde(skip)]
+    pub custom: Vec<Custom>,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            notify: true,
+            confirm: true,
+            startup: false,
+            selected: Default::default(),
+            pinned: vec![],
+            hidden: Default::default(),
+            custom: vec![],
+        }
+    }
+}
+fn read<T: serde::de::DeserializeOwned + Default>(p: PathBuf) -> T {
+    fs::read(p)
+        .ok()
+        .and_then(|s| serde_json::from_slice(&s).ok())
+        .unwrap_or_default()
+}
+fn put(p: PathBuf, data: &impl Serialize) -> io::Result<()> {
+    let tmp = p.with_extension("new");
+    fs::write(&tmp, serde_json::to_vec_pretty(data)?)?;
+    fs::rename(tmp, p)
+}
+impl Prefs {
+    pub fn load(p: &Paths) -> Self {
+        let mut prefs: Self = read(p.dir.join("settings.json"));
+        prefs.custom = read(p.dir.join("rules.json"));
+        prefs
+    }
+    pub fn save(&self, p: &Paths) -> io::Result<()> {
+        put(p.dir.join("rules.json"), &self.custom)?;
+        put(p.dir.join("settings.json"), self)
+    }
+}
+pub fn size(n: u64) -> String {
+    if n < 1024 {
+        return format!("{n} Б");
+    }
+    let mut x = n as f64;
+    for unit in ["КБ", "МБ", "ГБ", "ТБ"] {
+        x /= 1024.;
+        if x < 1024. || unit == "ТБ" {
+            let s = format!("{x:.2}");
+            return format!(
+                "{} {unit}",
+                s.trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .replace('.', ",")
+            );
+        }
+    }
+    unreachable!()
+}
+pub fn now() -> String {
+    unsafe {
+        let mut t = SYSTEMTIME::default();
+        windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+        format!(
+            "{:02}.{:02} {:02}:{:02}",
+            t.wDay, t.wMonth, t.wHour, t.wMinute
+        )
+    }
+}

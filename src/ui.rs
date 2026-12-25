@@ -1,0 +1,849 @@
+use super::*;
+
+use scanner::{Scan, Stat};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use windows_sys::Win32::UI::Controls::{EM_SETCUEBANNER, EM_SETLIMITTEXT};
+use Action::*;
+use Page::*;
+#[derive(PartialEq, Eq, Clone, Copy)]
+pub enum Page {
+    Main,
+    Add,
+    Installed,
+    Setup,
+    Preview,
+    Suggest,
+    Confirm,
+    ResultPage,
+    Palette,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    Close,
+    Back,
+    Icons,
+    Change(usize),
+    Reset(usize),
+    Category(usize),
+    Parent(usize),
+    Expand(usize),
+    Plus,
+    Switch(usize),
+    Pick(&'static str),
+    Choose(usize),
+    Browse,
+    Find,
+    Sub,
+    Review,
+    Save,
+    Use(usize),
+    Accept,
+    Delete,
+    Stop,
+    Prev,
+    Next,
+    Configure(usize),
+    Edit(usize),
+}
+pub struct Hit {
+    pub rect: RECT,
+    pub action: Action,
+    pub tip: String,
+}
+pub enum Reply {
+    Scanned(io::Result<(Vec<App>, Vec<App>, Scan)>, u128),
+    Cleaned(String),
+    Reviewed(io::Result<(File, Stat)>),
+    Found(Vec<(PathBuf, u64)>),
+}
+pub const DONE: u32 = WM_APP + 2;
+pub const OPEN: u32 = WM_APP + 3;
+pub const ICON: u32 = WM_APP + 1;
+#[derive(Default)]
+pub struct Draft {
+    pub app: App,
+    pub name: String,
+    pub root: PathBuf,
+    pub recursive: bool,
+    pub id: String,
+    pub rule: Option<Custom>,
+    pub preview: Option<BufReader<File>>,
+    pub pages: Vec<u64>,
+    pub page: usize,
+    pub stat: Stat,
+    pub reviewed: bool,
+}
+pub struct Ui {
+    pub h: HWND,
+    pub path: Paths,
+    pub pref: Prefs,
+    pub apps: Vec<App>,
+    pub all: Vec<App>,
+    pub scan: Option<Scan>,
+    pub last: String,
+    pub notice: String,
+    pub busy: &'static str,
+    pub cancel: Arc<AtomicBool>,
+    pub progress: Arc<AtomicU64>,
+    pub quit: bool,
+    pub page: Page,
+    pub result: String,
+    pub tray: [HICON; 3],
+    pub registered: bool,
+    pub restart: u32,
+    pub scale: f32,
+    pub height: i32,
+    pub origin: POINT,
+    pub hidden_before: bool,
+    pub hits: Vec<Hit>,
+    pub focus: Option<Action>,
+    pub focus_edge: i32,
+    pub hover: Option<Action>,
+    pub expanded: BTreeSet<String>,
+    pub offset: i32,
+    pub scroll: i32,
+    pub limit: i32,
+    pub filter: String,
+    pub edits: [HWND; 3],
+    pub editfont: HFONT,
+    pub draft: Draft,
+    pub found: Vec<(PathBuf, u64)>,
+    pub icons: HashMap<String, HICON>,
+    pub tooltip: HWND,
+    pub text: Vec<u16>,
+    pub tx: std::sync::mpsc::Sender<Reply>,
+    pub rx: std::sync::mpsc::Receiver<Reply>,
+}
+impl Ui {
+    pub fn total(&self) -> (u64, u64) {
+        self.scan
+            .as_ref()
+            .map(|s| s.selected(&self.pref.selected))
+            .unwrap_or_default()
+    }
+    pub fn save(&mut self) {
+        if self.pref.save(&self.path).is_err() {
+            self.warn("Не удалось сохранить настройки.")
+        }
+        self.tray_update(None);
+    }
+    pub fn redraw(&self) {
+        unsafe {
+            InvalidateRect(self.h, null(), 0);
+        }
+    }
+    pub fn warn(&self, t: &str) {
+        unsafe {
+            MessageBoxW(
+                self.h,
+                wide(t).as_ptr(),
+                wide("Slate").as_ptr(),
+                MB_OK | MB_ICONWARNING,
+            );
+        }
+    }
+    pub fn start(
+        &mut self,
+        label: &'static str,
+        work: impl FnOnce(Paths, Arc<AtomicBool>) -> Reply + Send + 'static,
+    ) {
+        if !self.busy.is_empty() {
+            return;
+        }
+        if label == "Очистка" {
+            unsafe {
+                SetTimer(self.h, 2, 900, None);
+            }
+        }
+        self.busy = label;
+        self.cancel = Arc::default();
+        self.progress.store(0, Ordering::Relaxed);
+        let h = self.h as usize;
+        let p = self.path.clone();
+        let stop = self.cancel.clone();
+        let tx = self.tx.clone();
+        self.tray_update(None);
+        self.redraw();
+        std::thread::spawn(move || {
+            let result = work(p, stop);
+            let _ = tx.send(result);
+            unsafe {
+                PostMessageW(h as _, DONE, 0, 0);
+            }
+        });
+    }
+    pub fn refresh(&mut self) {
+        let pref = self.pref.clone();
+        self.start("Проверка", move |p, stop| {
+            let start = Instant::now();
+            let (apps, all) = discovery::detect(&p, &pref, &stop);
+            let rules = rules(&p, &pref, &apps);
+            let scan = scanner::run(&p, rules, &stop, None);
+            Reply::Scanned(scan.map(|s| (apps, all, s)), start.elapsed().as_millis())
+        })
+    }
+    pub fn finish(&mut self) {
+        let Ok(msg) = self.rx.try_recv() else { return };
+        unsafe {
+            KillTimer(self.h, 2);
+        }
+        self.busy = "";
+        if self.quit {
+            unsafe {
+                PostMessageW(self.h, WM_DESTROY, 0, 0);
+            }
+            return;
+        }
+        let stopped = self.cancel.load(Ordering::Relaxed);
+        match msg {
+            Reply::Scanned(Ok((apps, all, s)), ms) if s.complete && !stopped => {
+                self.apps = apps;
+                self.all = all;
+                self.notice = if s.stats.iter().any(|s| !s.status.is_empty()) {
+                    "Не полностью".into()
+                } else {
+                    self.last = now();
+                    String::new()
+                };
+                self.scan = Some(s);
+                self.sort();
+                self.path.trace(&format!(
+                    "scan {ms} ms apps={} total={} installed={}",
+                    self.apps.len(),
+                    self.total().0,
+                    self.all.len()
+                ));
+                self.hits.clear();
+                self.focus = None;
+                if self.page == Main && unsafe { IsWindowVisible(self.h) != 0 } {
+                    self.controls()
+                }
+            }
+            Reply::Scanned(_, _) => {
+                self.scan = None;
+                self.notice = if stopped {
+                    "Остановлено"
+                } else {
+                    "Ошибка проверки"
+                }
+                .into();
+            }
+            Reply::Cleaned(result) => {
+                self.path.trace(&result);
+                self.result = result;
+                if self.pref.notify {
+                    self.tray_update(Some(&self.result.clone()))
+                }
+                self.refresh()
+            }
+            Reply::Found(v) if !stopped => {
+                self.found = v;
+                self.go(Suggest)
+            }
+            Reply::Reviewed(Ok((file, stat))) if !stopped => {
+                self.draft.stat = stat;
+                self.draft.preview = Some(BufReader::new(file));
+                self.draft.pages = vec![0];
+                self.draft.page = 0;
+                self.go(Preview)
+            }
+            Reply::Reviewed(Err(_)) => self.warn("Не удалось прочитать папку."),
+            _ => (),
+        }
+        self.tray_update(None);
+        self.redraw();
+    }
+    pub fn sort(&mut self) {
+        if let Some(scan) = &self.scan {
+            self.apps.sort_by_cached_key(|a| {
+                let mut selected = false;
+                let mut total = 0;
+                for (r, s) in scan
+                    .rules
+                    .iter()
+                    .zip(&scan.stats)
+                    .filter(|(r, _)| r.owner == a.id)
+                {
+                    selected |= self.pref.selected.contains(&r.id);
+                    total += s.bytes
+                }
+                (!selected, std::cmp::Reverse(total), a.name.to_lowercase())
+            });
+        }
+    }
+    pub fn summary(&self) -> String {
+        let mut s = String::new();
+        if let Some(scan) = &self.scan {
+            for (r, v) in scan.rules.iter().zip(&scan.stats) {
+                if !self.pref.selected.contains(&r.id) {
+                    continue;
+                }
+                let app = self
+                    .apps
+                    .iter()
+                    .find(|a| a.id == r.owner)
+                    .map(|a| format!("{}  /  ", a.name))
+                    .unwrap_or_default();
+                s += &format!("{}{}    {}\r\n", app, r.title, size(v.bytes));
+                if let Some(c) = &r.custom {
+                    s += &format!("{}\r\n", c.root.display())
+                }
+                s += "\r\n";
+            }
+        }
+        s
+    }
+    pub fn ask(&mut self) {
+        if !self.busy.is_empty() || self.total().1 == 0 {
+            return;
+        }
+        if self.pref.confirm
+            || self.scan.as_ref().is_some_and(|s| {
+                s.rules
+                    .iter()
+                    .any(|r| r.custom.is_some() && self.pref.selected.contains(&r.id))
+            })
+        {
+            self.path.trace(&format!("confirm {}", self.total().0));
+            self.show(Confirm);
+        } else {
+            self.delete()
+        }
+    }
+    fn delete(&mut self) {
+        if !self.busy.is_empty() {
+            return;
+        }
+        let Some(scan) = self.scan.take() else { return };
+        let selected = self.pref.selected.clone();
+        let progress = self.progress.clone();
+        self.start("Очистка", move |p, stop| {
+            Reply::Cleaned(cleaner::clean(&p, scan, &selected, &stop, &progress).text())
+        })
+    }
+    pub fn go(&mut self, page: Page) {
+        if self.page == Main {
+            self.offset = self.scroll
+        }
+        self.scroll = if page == Main { self.offset } else { 0 };
+        self.page = page;
+        self.focus = if page == Confirm { Some(Back) } else { None };
+        self.hover = None;
+        self.hits.clear();
+        self.position();
+        self.redraw()
+    }
+    pub fn controls(&mut self) {
+        unsafe {
+            for h in self.edits {
+                ShowWindow(h, SW_HIDE);
+            }
+            SetFocus(self.h);
+            let h = self.height;
+            let configure = |idx: usize, x, y, w, height, value: &str, placeholder: &str| {
+                let edit = self.edits[idx];
+                let px = |v| draw::px(v, self.scale);
+                SendMessageW(edit, WM_SETFONT, self.editfont as usize, 0);
+                SendMessageW(edit, EM_SETLIMITTEXT, if idx == 2 { 0 } else { 120 }, 0);
+                SetWindowTextW(edit, wide(value).as_ptr());
+                if idx != 2 {
+                    SendMessageW(edit, EM_SETCUEBANNER, 1, wide(placeholder).as_ptr() as _);
+                }
+                SetWindowPos(
+                    edit,
+                    null_mut(),
+                    px(x),
+                    px(y),
+                    px(w),
+                    px(height),
+                    SWP_NOZORDER | SWP_SHOWWINDOW | SWP_NOACTIVATE,
+                );
+            };
+            match self.page {
+                Main if self.apps.len() > 8 => {
+                    configure(0, 31, 193, 375, 23, &self.filter, "Найти приложение")
+                }
+                Installed => {
+                    configure(0, 31, 77, 375, 23, "", "Найти приложение");
+                    SetFocus(self.edits[0]);
+                }
+                Setup => {
+                    configure(0, 67, 77, 342, 23, &self.draft.app.name, "Приложение");
+                    configure(1, 31, 261, 378, 23, &self.draft.name, "Кэш изображений");
+                    if !self.draft.root.as_os_str().is_empty() {
+                        configure(2, 31, 158, 378, 62, &self.draft.root.to_string_lossy(), "");
+                    }
+                }
+                Preview => {
+                    let d = &mut self.draft;
+                    let mut text = format!("{}\r\n\r\n", d.root.display());
+                    if let Some(reader) = d.preview.as_mut() {
+                        let _ = reader.seek(SeekFrom::Start(d.pages[d.page]));
+                        for _ in 0..150 {
+                            if !matches!(reader.read_line(&mut text),Ok(n) if n>0) {
+                                break;
+                            }
+                        }
+                        d.pages.truncate(d.page + 1);
+                        if reader.fill_buf().is_ok_and(|b| !b.is_empty()) {
+                            if let Ok(pos) = reader.stream_position() {
+                                d.pages.push(pos)
+                            }
+                        }
+                    }
+                    configure(2, 30, 106, 380, h - 221, &text, "");
+                }
+                Confirm => configure(2, 30, 100, 380, h - 219, &self.summary(), ""),
+                ResultPage => configure(2, 30, 87, 380, h - 182, &self.result, ""),
+                _ => (),
+            }
+        }
+    }
+    pub fn changed(&mut self, h: HWND) {
+        unsafe {
+            let mut buf = [0; 160];
+            GetWindowTextW(h, buf.as_mut_ptr(), 160);
+            let v = from_wide(&buf);
+            match self.page {
+                Main => {
+                    if v != self.filter {
+                        self.filter = v;
+                        self.scroll = 0;
+                    }
+                }
+                Setup => {
+                    if h == self.edits[0] {
+                        self.draft.app.name = v
+                    } else if h == self.edits[1] {
+                        self.draft.name = v
+                    }
+                }
+                Installed => self.scroll = 0,
+                _ => (),
+            }
+            self.redraw()
+        }
+    }
+    fn setup(&mut self, mut a: App, c: Option<Custom>) {
+        if !scanner::plain(&a.exe, false) {
+            self.warn("Для проверки приложения укажите его исполняемый файл.");
+            let Some(exe) = (unsafe { discovery::pick(self.h, "exe") }) else {
+                return;
+            };
+            a.exe = exe.clone();
+            a.icon = exe.to_string_lossy().into();
+        }
+        self.draft = Draft {
+            app: a,
+            name: "Кэш".into(),
+            ..Default::default()
+        };
+        if let Some(c) = c {
+            self.draft.id = c.id;
+            self.draft.root = c.root;
+            self.draft.name = c.name;
+            self.draft.recursive = c.recursive;
+        }
+        self.go(Setup)
+    }
+    fn choose(&mut self, mut a: App) {
+        if let Some(m) = self
+            .all
+            .iter()
+            .find(|x| !x.exe.as_os_str().is_empty() && x.exe == a.exe)
+        {
+            a = m.clone()
+        }
+        if CATALOG.lines().any(|l| l.split('|').next() == Some(&a.id)) {
+            self.pref.hidden.remove(&a.id);
+            self.expanded.insert(a.id.clone());
+            self.save();
+            self.go(Main);
+            self.refresh();
+        } else {
+            self.setup(a, None)
+        }
+    }
+    pub fn back(&mut self) {
+        if matches!(self.busy, "Поиск папок" | "Просмотр") {
+            self.cancel.store(true, Ordering::Relaxed);
+            return;
+        }
+        match self.page {
+            Main => self.hide(),
+            Confirm | ResultPage if self.hidden_before => {
+                self.hidden_before = false;
+                self.go(Main);
+                self.hide()
+            }
+            Preview | Suggest => self.go(Setup),
+            Installed => self.go(Add),
+            _ => {
+                self.draft = Draft::default();
+                self.go(Main)
+            }
+        }
+    }
+    pub fn act(&mut self, act: Action) {
+        if !self.busy.is_empty()
+            && !matches!(
+                act,
+                Close
+                    | Stop
+                    | Back
+                    | Icons
+                    | Change(_)
+                    | Reset(_)
+                    | Switch(_)
+                    | Category(_)
+                    | Parent(_)
+                    | Expand(_)
+                    | Edit(_)
+            )
+        {
+            return;
+        }
+        match act {
+            Edit(i) => unsafe {
+                SetFocus(self.edits[i]);
+            },
+            Close => {
+                if self.page != Main {
+                    self.go(Main)
+                }
+                self.hide()
+            }
+            Back => self.back(),
+            Stop => {
+                self.cancel.store(true, Ordering::Relaxed);
+            }
+            Icons => self.go(Palette),
+            Change(i) | Reset(i) => {
+                let dest = self.path.dir.join(format!("{i}.ico"));
+                if matches!(act, Reset(_)) {
+                    let _ = fs::remove_file(dest);
+                } else if let Some(p) = unsafe { discovery::pick(self.h, "ico") } {
+                    if fs::copy(p, dest).is_err() {
+                        self.warn("Не удалось сохранить значок.")
+                    }
+                }
+                self.reload_icon(i);
+                self.tray_update(None)
+            }
+            Switch(i) => {
+                match i {
+                    0 => self.pref.notify = !self.pref.notify,
+                    1 => self.pref.confirm = !self.pref.confirm,
+                    _ => {
+                        if self.path.startup(!self.pref.startup).is_ok() {
+                            self.pref.startup = !self.pref.startup
+                        } else {
+                            self.warn("Не удалось изменить автозагрузку.")
+                        }
+                    }
+                }
+                self.save()
+            }
+            Category(i) => {
+                if let Some(r) = self.scan.as_ref().and_then(|s| s.rules.get(i)) {
+                    if !self.pref.selected.remove(&r.id) {
+                        if r.custom.is_some() && !r.active(&self.path) {
+                            self.warn("Путь изменился. Откройте «Изменить правило» и проверьте папку заново.");
+                            return;
+                        }
+                        self.pref.selected.insert(r.id.clone());
+                    }
+                    self.save()
+                }
+            }
+            Parent(i) => {
+                if let Some(scan) = &self.scan {
+                    let ids: Vec<_> = scan
+                        .rules
+                        .iter()
+                        .filter(|r| r.owner == self.apps[i].id && r.active(&self.path))
+                        .map(|r| r.id.clone())
+                        .collect();
+                    if ids.is_empty() {
+                        self.setup(self.apps[i].clone(), None);
+                        return;
+                    }
+                    let all = ids.iter().all(|id| self.pref.selected.contains(id));
+                    for id in ids {
+                        if all {
+                            self.pref.selected.remove(&id);
+                        } else {
+                            self.pref.selected.insert(id);
+                        }
+                    }
+                    self.save()
+                }
+            }
+            Expand(i) => {
+                let id = self.apps[i].id.clone();
+                if !self.expanded.remove(&id) {
+                    self.expanded.insert(id);
+                    if let Some(hit) = self.hits.iter().find(|h| h.action == Expand(i)) {
+                        let below =
+                            self.height - 192 - (hit.rect.bottom as f32 / self.scale) as i32;
+                        let children = self
+                            .scan
+                            .as_ref()
+                            .map(|s| {
+                                s.rules
+                                    .iter()
+                                    .filter(|r| r.owner == self.apps[i].id)
+                                    .count()
+                            })
+                            .unwrap_or_default() as i32;
+                        let need = (children * 30 + 29 - below).max(0);
+                        let visible_before = self
+                            .hits
+                            .iter()
+                            .take_while(|x| x.action != Expand(i))
+                            .filter(|x| {
+                                matches!(x.action, Expand(_) | Category(3..) | Configure(_))
+                            })
+                            .count() as i32;
+                        self.scroll += ((need + 36) / 37).min(visible_before);
+                    }
+                }
+            }
+            Configure(i) => self.setup(self.apps[i].clone(), None),
+            Plus => self.go(Add),
+            Pick("") => self.go(Installed),
+            Pick(ext) => {
+                if let Some(mut f) = unsafe { discovery::pick(self.h, ext) } {
+                    let icon = f.to_string_lossy().to_string();
+                    if ext == "lnk" {
+                        let Some(target) = (unsafe { discovery::shortcut(&f) }) else {
+                            self.warn("Не удалось найти локальный EXE этого ярлыка.");
+                            return;
+                        };
+                        f = target;
+                    }
+                    let mut a = discovery::from_exe(f, String::new());
+                    a.icon = icon;
+                    self.choose(a)
+                }
+            }
+            Choose(i) => self.choose(self.all[i].clone()),
+            Browse => {
+                if let Some(p) = unsafe { discovery::pick(self.h, "") } {
+                    if !approved(&self.path, &self.draft.app, &p) {
+                        self.warn("Выберите отдельную папку кэша или временных файлов приложения, например Cache или Temp. Корневые папки, ссылки и профили запрещены.");
+                        return;
+                    }
+                    self.draft.root = p;
+                    self.draft.reviewed = false;
+                    self.controls()
+                }
+            }
+            Find => {
+                let a = self.draft.app.clone();
+                self.start("Поиск папок", move |p, c| {
+                    Reply::Found(discovery::suggestions(&p, &a, &c))
+                })
+            }
+            Use(i) => {
+                self.draft.root = self.found[i].0.clone();
+                self.draft.reviewed = false;
+                self.go(Setup)
+            }
+            Sub => {
+                self.draft.recursive = !self.draft.recursive;
+                self.draft.reviewed = false
+            }
+            Review => {
+                let d = &mut self.draft;
+                if !approved(&self.path, &d.app, &d.root) {
+                    self.warn("Выберите доступную папку кэша приложения.");
+                    return;
+                }
+                let c = Custom {
+                    id: if d.id.is_empty() {
+                        format!("custom.{}", scanner::unique())
+                    } else {
+                        d.id.clone()
+                    },
+                    name: d.name.clone(),
+                    app: d.app.clone(),
+                    root: d.root.clone(),
+                    recursive: d.recursive,
+                    folder_id: scanner::identity(&d.root, true).unwrap_or_default(),
+                    exe_id: scanner::identity(&d.app.exe, false).unwrap_or_default(),
+                };
+                d.rule = Some(c.clone());
+                d.reviewed = false;
+                self.start("Просмотр", move |p, stop| {
+                    Reply::Reviewed(scanner::preview(&p, c.rule(), &stop))
+                })
+            }
+            Prev => {
+                self.draft.page = self.draft.page.saturating_sub(1);
+                self.controls()
+            }
+            Next => {
+                self.draft.page += 1;
+                self.controls()
+            }
+            Accept => {
+                self.draft.reviewed = self.draft.stat.status.is_empty();
+                self.go(Setup)
+            }
+            Save => {
+                let d = &self.draft;
+                if !d.reviewed || d.name.trim().is_empty() || d.app.name.trim().is_empty() {
+                    self.warn("Укажите название и проверьте список файлов.");
+                    return;
+                }
+                let Some(mut c) = d.rule.clone() else { return };
+                if !c.rule().active(&self.path) {
+                    self.warn("Папка или программа изменилась. Повторите проверку.");
+                    return;
+                }
+                c.name = d.name.clone();
+                c.app = d.app.clone();
+                if self.pref.custom.iter().any(|other| {
+                    other.id != c.id
+                        && (other.root.starts_with(&c.root) || c.root.starts_with(&other.root))
+                }) {
+                    self.warn("Папка пересекается с другим правилом.");
+                    return;
+                }
+                self.pref.custom.retain(|v| v.id != c.id);
+                self.pref.pinned.retain(|a| a.id != c.app.id);
+                self.pref.pinned.push(c.app.clone());
+                self.pref.selected.insert(c.id.clone());
+                self.expanded.insert(c.app.id.clone());
+                self.pref.custom.push(c);
+                self.save();
+                self.draft = Draft::default();
+                self.filter.clear();
+                self.offset = 0;
+                self.go(Main);
+                self.refresh()
+            }
+            Delete => {
+                if self.page == Confirm {
+                    self.back();
+                    self.delete()
+                }
+            }
+        }
+        self.redraw()
+    }
+    pub fn context(&mut self, a: Action) {
+        if !self.busy.is_empty() {
+            return;
+        }
+        let Some(scan) = &self.scan else { return };
+        let mut items = vec![];
+        let mut paths = vec![];
+        let mut custom = None;
+        let mut app = None;
+        let mut settings = None;
+        if let Choose(i) | Expand(i) | Parent(i) = a {
+            let target = if matches!(a, Choose(_)) {
+                &self.all[i]
+            } else {
+                &self.apps[i]
+            };
+            settings = discovery::settings_uri(target);
+            if settings.is_some() {
+                items.push((4, "Открыть настройки приложения".into(), true));
+            }
+        }
+        match a {
+            Choose(i) => {
+                app = Some(self.all[i].clone());
+                items.push((3, "Настроить очистку…".into(), true));
+            }
+            Category(i) => {
+                let r = &scan.rules[i];
+                paths = r.roots.clone();
+                custom = r.custom.clone();
+                for (j, p) in paths.iter().enumerate() {
+                    items.push((
+                        10 + j,
+                        if paths.len() == 1 {
+                            "Открыть папку".into()
+                        } else {
+                            format!("Открыть папку   {}", p.display())
+                        },
+                        scanner::plain(p, true),
+                    ))
+                }
+                if custom.is_some() {
+                    items.push((1, "Изменить правило".into(), true));
+                    items.push((2, "Убрать из списка".into(), true))
+                }
+            }
+            Expand(i) | Parent(i) => {
+                app = Some(self.apps[i].clone());
+                items.push((3, "Настроить очистку…".into(), true));
+                items.push((2, "Убрать из списка".into(), true));
+            }
+            _ => return,
+        }
+        let cmd = crate::tray::popup(self.h, items);
+        match cmd {
+            1 => {
+                if let Some(c) = custom {
+                    self.setup(c.app.clone(), Some(c))
+                }
+            }
+            2 => {
+                if let Some(c) = custom {
+                    self.pref.selected.remove(&c.id);
+                    self.pref.custom.retain(|x| x.id != c.id);
+                }
+                if let Some(a) = app {
+                    for r in scan.rules.iter().filter(|r| r.owner == a.id) {
+                        self.pref.selected.remove(&r.id);
+                    }
+                    self.pref.hidden.insert(a.id.clone());
+                    self.pref.pinned.retain(|x| x.id != a.id);
+                    self.pref.custom.retain(|x| x.app.id != a.id);
+                }
+                self.save();
+                self.go(Main);
+                self.refresh()
+            }
+            3 => {
+                if let Some(a) = app {
+                    self.setup(a, None)
+                }
+            }
+            4 => {
+                if let Some(uri) = settings {
+                    unsafe {
+                        if ShellExecuteW(
+                            self.h,
+                            wide("open").as_ptr(),
+                            wide(uri).as_ptr(),
+                            null(),
+                            null(),
+                            SW_SHOWNORMAL,
+                        ) as usize
+                            <= 32
+                        {
+                            self.warn("Не удалось открыть настройки приложения.")
+                        }
+                    }
+                }
+            }
+            n if n >= 10 => unsafe {
+                ShellExecuteW(
+                    self.h,
+                    wide("open").as_ptr(),
+                    wide(&paths[n - 10]).as_ptr(),
+                    null(),
+                    null(),
+                    SW_SHOWNORMAL,
+                );
+            },
+            _ => (),
+        }
+    }
+}

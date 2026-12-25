@@ -1,0 +1,643 @@
+use super::*;
+use draw::*;
+use ui::{Action, Action::*, Hit, Page::*, Ui};
+impl Ui {
+    fn hit(&mut self, c: &Canvas, a: Action, x: i32, y: i32, w: i32, h: i32, tip: &str) {
+        self.hits.push(Hit {
+            rect: c.rect(x, y, w, h),
+            action: a,
+            tip: tip.into(),
+        });
+        if self.focus == Some(a) || self.hover == Some(a) {
+            c.fill(
+                x,
+                y,
+                w,
+                h,
+                6,
+                if self.focus == Some(a) {
+                    0x98989e
+                } else {
+                    0x27272a
+                },
+            );
+            if self.focus == Some(a) {
+                c.fill(x + 1, y + 1, w - 2, h - 2, 5, 0x303034)
+            }
+        }
+    }
+    fn button(
+        &mut self,
+        c: &mut Canvas,
+        a: Action,
+        x: i32,
+        y: i32,
+        w: i32,
+        label: &str,
+        light: bool,
+    ) {
+        let lit = self.focus == Some(a) || self.hover == Some(a);
+        self.hit(c, a, x, y, w, 35, "");
+        c.fill(
+            x + 2,
+            y + 2,
+            w - 4,
+            31,
+            6,
+            if light {
+                if lit {
+                    WHITE
+                } else {
+                    0xd6d6da
+                }
+            } else if lit {
+                0x414145
+            } else {
+                FIELD
+            },
+        );
+        c.text(
+            label,
+            x + 5,
+            y,
+            w - 10,
+            35,
+            15,
+            600,
+            if light { BG } else { WHITE },
+            DT_CENTER,
+        )
+    }
+    fn ico(&mut self, c: &Canvas, a: &App, x: i32, y: i32, n: i32) {
+        let icon = *self
+            .icons
+            .entry(format!("{}\0{}", a.id, a.icon))
+            .or_insert_with(|| unsafe { app_icon(a) });
+        c.icon(icon, x, y, n)
+    }
+    fn row(&mut self, c: &mut Canvas, i: usize, y: i32, system: bool) {
+        let Some(scan) = &self.scan else { return };
+        let r = &scan.rules[i];
+        let stat = &scan.stats[i];
+        let title = r.title.clone();
+        let tip = r.tip();
+        let selected = self.pref.selected.contains(&r.id);
+        let value = if stat.status.is_empty() {
+            size(stat.bytes)
+        } else {
+            stat.status.clone()
+        };
+        let (x, h, sz) = if system { (20, 35, 17) } else { (55, 30, 15) };
+        self.hit(c, Category(i), x - 5, y, 426 - x, h, &tip);
+        c.check(x + 3, y + (h - 21) / 2, selected as u8);
+        if system {
+            c.system(i, y + 5)
+        }
+        c.label(
+            &title,
+            if system { 111 } else { 90 },
+            y,
+            if system { 210 } else { 199 },
+            h,
+            sz,
+            if system { WHITE } else { SOFT },
+        );
+        c.text(
+            &value,
+            if system { 318 } else { 287 },
+            y,
+            if system { 102 } else { 111 },
+            h,
+            if value.chars().count() > 10 { 12 } else { sz },
+            600,
+            SOFT,
+            DT_RIGHT,
+        );
+    }
+    fn main_view(&mut self, c: &mut Canvas) {
+        c.logo();
+        c.text("Slate", 73, 5, 165, 47, 30, 700, WHITE, 0);
+        let status = if !self.busy.is_empty() {
+            self.busy
+        } else {
+            &self.notice
+        };
+        c.text(status, 215, 8, 121, 42, 13, 400, MUTED, DT_RIGHT);
+        self.hit(c, Icons, 348, 10, 35, 36, "Значки в трее");
+        c.fill(354, 17, 22, 22, 11, WHITE);
+        c.fill(356, 19, 18, 18, 9, BG);
+        c.fill(365, 30, 12, 10, 5, BG);
+        c.line(365, 30, 374, 30, 1.8, WHITE);
+        c.line(365, 30, 367, 38, 1.8, WHITE);
+        for (x, y) in [(358, 25), (362, 21), (367, 21), (371, 25)] {
+            c.fill(x, y, 3, 3, 1, WHITE)
+        }
+        self.hit(c, Close, 394, 10, 34, 36, "Скрыть");
+        c.line(404, 21, 418, 35, 1.9, WHITE);
+        c.line(418, 21, 404, 35, 1.9, WHITE);
+        let top = 58;
+        if self.scan.is_some() {
+            for i in 0..3 {
+                self.row(c, i, top + i as i32 * 35, true)
+            }
+        } else {
+            c.label(
+                if self.busy == "Очистка" {
+                    "Идёт очистка…"
+                } else if self.busy.is_empty() {
+                    "Повторите проверку из трея"
+                } else {
+                    "Проверка файлов…"
+                },
+                24,
+                65,
+                390,
+                60,
+                17,
+                MUTED,
+            )
+        }
+        self.hit(
+            c,
+            Plus,
+            15,
+            164,
+            218,
+            27,
+            "Добавить программу или настроить папку",
+        );
+        c.label("+ Добавить приложение", 22, 163, 214, 28, 14, SOFT);
+        let search = self.apps.len() > 8;
+        let start = if search {
+            self.hit(c, Edit(0), 21, 189, 398, 31, "");
+            c.fill(21, 189, 398, 31, 6, FIELD);
+            225
+        } else {
+            194
+        };
+        let bottom = self.height - 192;
+        let mut rows = vec![];
+        if let Some(scan) = &self.scan {
+            for (i, a) in self.apps.iter().enumerate() {
+                if !a.name.to_lowercase().contains(&self.filter.to_lowercase()) {
+                    continue;
+                }
+                rows.push((Expand(i), 37));
+                if self.expanded.contains(&a.id) {
+                    for (j, _) in scan
+                        .rules
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| r.owner == a.id)
+                    {
+                        rows.push((Category(j), 30))
+                    }
+                    rows.push((Configure(i), 29));
+                }
+            }
+        }
+        let count = rows.len() as i32;
+        let available = bottom - start - 3;
+        let mut h = 0;
+        let mut fit = 0;
+        for (_, hh) in rows.iter().rev() {
+            if h + hh > available {
+                break;
+            }
+            h += hh;
+            fit += 1;
+        }
+        self.limit = (count - fit).max(0);
+        self.scroll = self.scroll.clamp(0, self.limit);
+        let mut y = start;
+        for (act, hh) in rows.into_iter().skip(self.scroll as usize) {
+            if y + hh > bottom - 2 {
+                break;
+            }
+            match act {
+                Expand(i) => {
+                    let a = self.apps[i].clone();
+                    let mut n = 0;
+                    let mut checked = 0;
+                    let mut bytes = 0;
+                    let mut incomplete = false;
+                    let mut tip = a.name.clone();
+                    if let Some(scan) = &self.scan {
+                        for (r, s) in scan
+                            .rules
+                            .iter()
+                            .zip(&scan.stats)
+                            .filter(|(r, _)| r.owner == a.id)
+                        {
+                            n += 1;
+                            checked += self.pref.selected.contains(&r.id) as i32;
+                            bytes += s.bytes;
+                            incomplete |= !s.status.is_empty();
+                            tip += &format!("\n{}", r.tip());
+                        }
+                    }
+                    self.hit(c, Parent(i), 15, y, 37, hh, &tip);
+                    self.hit(c, act, 52, y, 371, hh, &tip);
+                    c.check(
+                        23,
+                        y + 8,
+                        if checked == 0 {
+                            0
+                        } else if checked == n {
+                            1
+                        } else {
+                            2
+                        },
+                    );
+                    self.ico(c, &a, 65, y + 4, 29);
+                    c.label(
+                        &a.name,
+                        111,
+                        y,
+                        if n == 0 { 157 } else { 196 },
+                        hh,
+                        17,
+                        WHITE,
+                    );
+                    let value = if n == 0 {
+                        "Настроить очистку…".into()
+                    } else if incomplete {
+                        format!("{} *", size(bytes))
+                    } else {
+                        size(bytes)
+                    };
+                    c.text(
+                        &value,
+                        if n == 0 { 264 } else { 302 },
+                        y,
+                        if n == 0 { 134 } else { 96 },
+                        hh,
+                        if n == 0 { 12 } else { 16 },
+                        600,
+                        SOFT,
+                        DT_RIGHT,
+                    );
+                    let d = if self.expanded.contains(&a.id) { -1 } else { 1 };
+                    c.line(407, y + 18 - d * 2, 412, y + 18 + d * 2, 1.5, SOFT);
+                    c.line(412, y + 18 + d * 2, 417, y + 18 - d * 2, 1.5, SOFT);
+                }
+                Category(i) => self.row(c, i, y, false),
+                Configure(_) => {
+                    self.hit(c, act, 54, y, 355, hh, "");
+                    c.label("+ Настроить очистку…", 59, y, 328, hh, 14, SOFT)
+                }
+                _ => (),
+            }
+            y += hh;
+        }
+        if self.limit > 0 {
+            let th = (available * fit / count).max(14);
+            c.fill(
+                430,
+                start + (available - th) * self.scroll / self.limit,
+                3,
+                th,
+                1,
+                0x747478,
+            );
+        }
+        c.line(20, bottom, 420, bottom, 1., 0x96969c);
+        c.text("Выбрано", 20, bottom, 196, 59, 26, 700, WHITE, 0);
+        let amount = if self.scan.is_some() {
+            size(self.total().0)
+        } else {
+            "…".into()
+        };
+        c.text(&amount, 210, bottom, 210, 59, 28, 700, WHITE, DT_RIGHT);
+        c.line(20, bottom + 59, 420, bottom + 59, 1., 0x96969c);
+        for (i, (s, on)) in [
+            ("Уведомления", self.pref.notify),
+            ("Подтверждать удаление", self.pref.confirm),
+            ("Автозагрузка", self.pref.startup),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let y = bottom + 70 + i as i32 * 37;
+            self.hit(c, Switch(i), 14, y, 411, 36, "");
+            c.label(s, 20, y, 335, 36, 17, WHITE);
+            c.switch(369, y + 6, *on);
+        }
+    }
+    pub fn paint(&mut self, c: &mut Canvas) {
+        let h = self.height;
+        self.hits.clear();
+        c.fill(0, 0, 440, h, 0, 0x737378);
+        c.fill(1, 1, 438, h - 2, 14, BG);
+        if self.page == Main {
+            self.main_view(c);
+            return;
+        }
+        let title = match self.page {
+            Add => "Добавить приложение",
+            Installed => "Из установленных",
+            Setup => "Настроить очистку",
+            Preview => "Просмотр файлов",
+            Suggest => "Найденные папки",
+            Confirm => "Подтвердите удаление",
+            ResultPage => "Результат очистки",
+            Palette => "Значки в трее",
+            _ => "",
+        };
+        c.text(title, 22, 10, 371, 42, 23, 700, WHITE, 0);
+        self.hit(
+            c,
+            if self.page == Confirm { Close } else { Back },
+            392,
+            13,
+            34,
+            34,
+            "Назад",
+        );
+        c.line(402, 23, 416, 37, 1.8, WHITE);
+        c.line(416, 23, 402, 37, 1.8, WHITE);
+        c.line(22, 58, 418, 58, 1., 0x48484c);
+        match self.page {
+            Add => {
+                for (i, (ext, s)) in [
+                    ("", "Из установленных"),
+                    ("exe", "Выбрать EXE"),
+                    ("lnk", "Выбрать ярлык"),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    self.button(c, Pick(ext), 22, 76 + i as i32 * 46, 396, s, false)
+                }
+            }
+            Palette => {
+                for (i, s) in ["Чисто", "Есть файлы"].iter().enumerate() {
+                    let y = 77 + 54 * i as i32;
+                    c.icon(self.tray[i], 24, y + 3, 28);
+                    c.label(s, 65, y, 132, 34, 16, WHITE);
+                    self.button(c, Change(i), 205, y, 105, "Выбрать…", false);
+                    self.button(c, Reset(i), 315, y, 103, "Сбросить", false);
+                }
+            }
+            Installed => {
+                self.hit(c, Edit(0), 22, 72, 396, 32, "");
+                c.fill(22, 72, 396, 32, 6, FIELD);
+                let mut t = [0; 160];
+                unsafe {
+                    GetWindowTextW(self.edits[0], t.as_mut_ptr(), 160);
+                }
+                let q = from_wide(&t).to_lowercase();
+                let list: Vec<_> = self
+                    .all
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| a.name.to_lowercase().contains(&q))
+                    .map(|(i, _)| i)
+                    .collect();
+                let fit = (h - 125) / 41;
+                self.limit = (list.len() as i32 - fit).max(0);
+                self.scroll = self.scroll.clamp(0, self.limit);
+                for (j, i) in list
+                    .into_iter()
+                    .skip(self.scroll as usize)
+                    .take(fit as usize)
+                    .enumerate()
+                {
+                    let y = 111 + j as i32 * 41;
+                    let a = self.all[i].clone();
+                    self.hit(
+                        c,
+                        Choose(i),
+                        16,
+                        y,
+                        405,
+                        41,
+                        &format!("{}\n{}", a.name, a.exe.display()),
+                    );
+                    self.ico(c, &a, 24, y + 7, 27);
+                    c.label(&a.name, 62, y, 207, 41, 15, WHITE);
+                    c.text(
+                        if self.apps.iter().any(|b| b.id == a.id) {
+                            "Категории"
+                        } else {
+                            "Настроить очистку…"
+                        },
+                        264,
+                        y,
+                        150,
+                        41,
+                        13,
+                        400,
+                        SOFT,
+                        DT_RIGHT,
+                    );
+                }
+                if self.limit > 0 {
+                    c.fill(
+                        429,
+                        111 + (h - 155) * self.scroll / self.limit,
+                        3,
+                        32,
+                        1,
+                        0x66666a,
+                    );
+                }
+            }
+            Setup => {
+                self.ico(c, &self.draft.app.clone(), 23, 71, 32);
+                for (i, x, y, w) in [(0, 60, 71, 358), (1, 22, 255, 396)] {
+                    self.hit(c, Edit(i), x, y, w, 33, "");
+                    c.fill(x, y, w, 33, 6, FIELD)
+                }
+                self.button(c, Find, 21, 113, 193, "Найти папки", false);
+                self.button(c, Browse, 222, 113, 197, "Добавить папку", false);
+                c.fill(22, 155, 396, 70, 6, FIELD);
+                if self.draft.root.as_os_str().is_empty() {
+                    c.label("Папка не выбрана", 30, 156, 375, 66, 14, MUTED)
+                }
+                c.label("Название", 23, 227, 380, 27, 14, SOFT);
+                self.hit(c, Sub, 18, 294, 400, 33, "");
+                c.check(24, 300, self.draft.recursive as u8);
+                c.label("Включать подпапки", 58, 294, 345, 33, 16, WHITE);
+                c.text(
+                    "Незнакомое приложение может не восстановить",
+                    23,
+                    331,
+                    395,
+                    22,
+                    15,
+                    400,
+                    SOFT,
+                    0,
+                );
+                c.text(
+                    "файлы. Проверьте путь и содержимое папки.",
+                    23,
+                    352,
+                    395,
+                    22,
+                    15,
+                    400,
+                    SOFT,
+                    0,
+                );
+                if self.draft.reviewed {
+                    c.label(
+                        &format!(
+                            "Проверено файлов: {}   ·   {}",
+                            self.draft.stat.count,
+                            size(self.draft.stat.bytes)
+                        ),
+                        23,
+                        375,
+                        395,
+                        27,
+                        15,
+                        WHITE,
+                    )
+                }
+                if self.busy.is_empty() {
+                    self.button(c, Review, 21, h - 61, 218, "Посмотреть файлы", false);
+                    if self.draft.reviewed {
+                        self.button(c, Save, 248, h - 61, 171, "Добавить", true)
+                    } else {
+                        c.text(
+                            "Добавить",
+                            248,
+                            h - 61,
+                            171,
+                            35,
+                            15,
+                            600,
+                            0x85858a,
+                            DT_CENTER,
+                        )
+                    }
+                } else {
+                    self.button(c, Stop, 21, h - 61, 398, "Остановить", false)
+                }
+            }
+            Preview => {
+                c.label(
+                    &format!(
+                        "Файлов: {}    ·    {}   {}",
+                        self.draft.stat.count,
+                        size(self.draft.stat.bytes),
+                        self.draft.stat.status
+                    ),
+                    22,
+                    64,
+                    395,
+                    30,
+                    16,
+                    WHITE,
+                );
+                c.fill(22, 98, 396, h - 205, 6, FIELD);
+                if self.draft.page > 0 {
+                    self.button(c, Prev, 22, h - 101, 108, "Назад", false)
+                }
+                if self.draft.page + 1 < self.draft.pages.len() {
+                    self.button(c, Next, 308, h - 101, 110, "Далее", false)
+                }
+                c.text(
+                    &format!("Страница {}", self.draft.page + 1),
+                    133,
+                    h - 101,
+                    170,
+                    35,
+                    14,
+                    400,
+                    SOFT,
+                    DT_CENTER,
+                );
+                if self.draft.stat.status.is_empty() {
+                    self.button(c, Accept, 21, h - 55, 398, "Путь и файлы проверены", true)
+                }
+            }
+            Suggest => {
+                c.label(
+                    if self.found.is_empty() {
+                        "Ничего не найдено. Выберите папку вручную."
+                    } else {
+                        "Похожие папки приложения. Проверьте файлы."
+                    },
+                    22,
+                    68,
+                    400,
+                    32,
+                    15,
+                    SOFT,
+                );
+                let fit = (h - 170) / 77;
+                self.limit = (self.found.len() as i32 - fit).max(0);
+                self.scroll = self.scroll.clamp(0, self.limit);
+                for j in 0..fit {
+                    let i = (self.scroll + j) as usize;
+                    let Some((p, n)) = self.found.get(i) else {
+                        break;
+                    };
+                    let path = p.display().to_string();
+                    let n = *n;
+                    let y = 106 + 77 * j;
+                    self.hit(c, Use(i), 16, y, 407, 74, &path);
+                    c.check(22, y + 7, 0);
+                    c.label(
+                        &format!("Папка кэша рядом с данными   ·   {}", size(n)),
+                        53,
+                        y,
+                        360,
+                        30,
+                        14,
+                        WHITE,
+                    );
+                    unsafe {
+                        SetTextColor(c.dc, bgr(SOFT));
+                        let f = font(c.scale, 13, 400);
+                        let old = SelectObject(c.dc, f);
+                        DrawTextW(
+                            c.dc,
+                            wide(&path).as_ptr(),
+                            -1,
+                            &mut c.rect(23, y + 30, 393, 43),
+                            DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL,
+                        );
+                        SelectObject(c.dc, old);
+                        DeleteObject(f);
+                    }
+                }
+                self.button(c, Back, 22, h - 54, 396, "Вернуться к настройке", false)
+            }
+            Confirm => {
+                c.label(
+                    "Файлы будут удалены без корзины",
+                    23,
+                    63,
+                    395,
+                    30,
+                    17,
+                    WHITE,
+                );
+                c.fill(22, 94, 396, h - 207, 6, FIELD);
+                c.label("Выбрано", 22, h - 105, 160, 32, 18, WHITE);
+                c.text(
+                    &size(self.total().0),
+                    179,
+                    h - 105,
+                    239,
+                    32,
+                    19,
+                    700,
+                    WHITE,
+                    DT_RIGHT,
+                );
+                self.button(c, Back, 20, h - 57, 187, "Отмена", false);
+                self.button(c, Delete, 217, h - 57, 203, "Удалить файлы", true);
+            }
+            ResultPage => {
+                c.fill(22, 79, 396, h - 165, 6, FIELD);
+                self.button(c, Back, 22, h - 60, 396, "Закрыть", true)
+            }
+            _ => (),
+        }
+    }
+}

@@ -1,0 +1,157 @@
+use super::*;
+
+// These tests never invoke cleanup. Keep the small fixture for inspection.
+fn fixture() -> Paths {
+    let path = std::env::current_dir()
+        .unwrap()
+        .join("tmp")
+        .join(format!("checks-{}", scanner::unique()));
+    fs::create_dir_all(&path).unwrap();
+    Paths::fixture(path)
+}
+
+#[test]
+fn scoped_dxcache() {
+    let root = Path::new(r"C:\Local\D3DSCache");
+    assert!(allow(
+        "shader",
+        root,
+        Path::new(r"C:\Local\D3DSCache\0123456789abcdef\item.dxcache")
+    ));
+    assert!(allow(
+        "shader",
+        root,
+        Path::new(r"C:\Local\D3DSCache\item.DxCache")
+    ));
+    assert!(!allow(
+        "shader",
+        Path::new(r"C:\Local\NVIDIA\GLCache"),
+        Path::new(r"C:\Local\NVIDIA\GLCache\item.dxcache")
+    ));
+    assert!(!allow(
+        "temp",
+        root,
+        Path::new(r"C:\Local\D3DSCache\item.dxcache")
+    ));
+    assert!(!allow(
+        "shader",
+        root,
+        Path::new(r"C:\Local\D3DSCache\backup.dxcache")
+    ));
+}
+#[test]
+fn firefox_needs_install_evidence() {
+    let p = fixture();
+    fs::create_dir_all(base(&p, "firefox").join(r"one\cache2\entries")).unwrap();
+    let roaming = p.roaming.join(r"Mozilla\Firefox\Profiles\one");
+    fs::create_dir_all(&roaming).unwrap();
+    fs::write(roaming.join("prefs.js"), b"").unwrap();
+    let detect = || discovery::detect(&p, &Prefs::default(), &AtomicBool::new(false));
+    let (main, all) = detect();
+    assert!(
+        main.is_empty() && all.is_empty(),
+        "profile alone appeared as an installation"
+    );
+    let folder = p.local.join(r"Mozilla Firefox");
+    fs::create_dir_all(&folder).unwrap();
+    fs::copy(std::env::current_exe().unwrap(), folder.join("firefox.exe")).unwrap();
+    let (main, all) = detect();
+    assert_eq!(main.iter().filter(|a| a.id == "firefox").count(), 1);
+    assert_eq!(all.iter().filter(|a| a.id == "firefox").count(), 1);
+    assert!(rules(&p, &Prefs::default(), &main)
+        .iter()
+        .any(|r| r.id == "firefox.web" && r.roots.len() == 1));
+}
+#[test]
+fn separate_releases_are_distinct() {
+    let mut list = vec![];
+    for name in [
+        "Editor 3.12 (64-bit)",
+        "Editor 3.12.10 (64-bit)",
+        "Editor 3.14 (64-bit)",
+        "Editor 3.14.6 (64-bit)",
+        "Tool 7 (x64)",
+        "Tool 7.6.10.0-x64",
+        "Tool 7-x64",
+        "Client",
+        "Client, версия 3.10.15.0",
+    ] {
+        discovery::add(
+            &mut list,
+            App {
+                id: name.into(),
+                name: name.into(),
+                ..Default::default()
+            },
+        )
+    }
+    assert_eq!(list.len(), 4);
+}
+#[test]
+fn duplicate_names_keep_usable_icon() {
+    let mut list = vec![];
+    for (name, exe) in [
+        ("Blender", ""),
+        ("Blender 5.3", r"C:\Blender\blender-launcher.exe"),
+        ("BCUninstaller 6.2.0.0", ""),
+        ("BCUninstaller", r"C:\BCUninstaller\BCUninstaller.exe"),
+        (
+            "Деинсталлировать BCUninstaller",
+            r"C:\BCUninstaller\unins000.exe",
+        ),
+        ("NVIDIA App 11.0.9.603", ""),
+        ("NVIDIA App", r"C:\NVIDIA\app.exe"),
+        ("NVIDIA Control Panel", r"C:\NVIDIA\control.exe"),
+    ] {
+        discovery::add(
+            &mut list,
+            App {
+                id: name.into(),
+                name: name.into(),
+                exe: exe.into(),
+                icon: exe.into(),
+            },
+        );
+    }
+    assert_eq!(list.len(), 4);
+    assert!(list
+        .iter()
+        .all(|a| !a.icon.is_empty() && !a.exe.as_os_str().is_empty()));
+    assert!(list.iter().any(|a| a.name == "Blender 5.3"));
+}
+#[test]
+fn fallback_icons_are_colored() {
+    unsafe {
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 32, 32);
+        let old = SelectObject(dc, bitmap);
+        for id in ["gradle", "firefox"] {
+            let icon = draw::app_icon(&App {
+                id: id.into(),
+                ..Default::default()
+            });
+            assert!(!icon.is_null());
+            PatBlt(dc, 0, 0, 32, 32, BLACKNESS);
+            assert_ne!(
+                DrawIconEx(dc, 0, 0, icon, 32, 32, 0, null_mut(), DI_NORMAL),
+                0
+            );
+            let mut color = 0;
+            for x in 0..32 {
+                for y in 0..32 {
+                    let [r, g, b, _] = GetPixel(dc, x, y).to_le_bytes();
+                    if r.max(g).max(b) - r.min(g).min(b) > 45 {
+                        color += 1
+                    }
+                }
+            }
+            assert!(color > 160, "{id} has only {color} saturated pixels");
+            DestroyIcon(icon);
+        }
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+    }
+}
