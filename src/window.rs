@@ -78,6 +78,8 @@ impl Ui {
             matches!(
                 a,
                 Action::Choose(_)
+                    | Action::LogRow(_)
+                    | Action::LogSwitch(_)
                     | Action::Use(_)
                     | Action::Expand(_)
                     | Action::Configure(_)
@@ -168,6 +170,8 @@ impl Ui {
                             matches!(
                                 a,
                                 Action::Choose(_)
+                                    | Action::LogRow(_)
+                                    | Action::LogSwitch(_)
                                     | Action::Use(_)
                                     | Action::Expand(_)
                                     | Action::Configure(_)
@@ -279,11 +283,19 @@ impl Ui {
             WM_MOUSEWHEEL => {
                 if matches!(
                     self.page,
-                    Page::Apps | Page::Installed | Page::Suggest | Page::Confirm
+                    Page::Apps
+                        | Page::Installed
+                        | Page::Suggest
+                        | Page::Confirm
+                        | Page::LogFolders(_)
+                        | Page::LogFiles
                 ) {
                     self.scroll =
                         (self.scroll - ((w >> 16) as i16 as i32).signum() * 2).clamp(0, self.limit);
                     self.hover = None;
+                    if matches!(self.page, Page::LogFolders(_) | Page::LogFiles) {
+                        self.focus = None;
+                    }
                     self.tip("");
                     self.redraw();
                 }

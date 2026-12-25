@@ -440,7 +440,12 @@ pub fn settings_uri(a: &App) -> Option<String> {
         None
     }
 }
-pub fn suggestions(p: &Paths, a: &App, stop: &AtomicBool) -> Vec<(PathBuf, u64)> {
+pub fn suggestions(
+    p: &Paths,
+    a: &App,
+    stop: &AtomicBool,
+    disabled: &BTreeSet<PathBuf>,
+) -> Vec<(PathBuf, u64)> {
     let mut out = vec![];
     let mut roots = vec![];
     let exe = a
@@ -464,7 +469,7 @@ pub fn suggestions(p: &Paths, a: &App, stop: &AtomicBool) -> Vec<(PathBuf, u64)>
         }
     }
     while let Some((r, depth)) = roots.pop() {
-        if !plain(&r, true) || stop.load(Ordering::Relaxed) {
+        if logs::excluded(disabled, &r) || !plain(&r, true) || stop.load(Ordering::Relaxed) {
             continue;
         }
         if approved(p, a, &r) {
@@ -477,7 +482,7 @@ pub fn suggestions(p: &Paths, a: &App, stop: &AtomicBool) -> Vec<(PathBuf, u64)>
                 folder_id: scanner::identity(&r, true).unwrap_or_default(),
                 exe_id: scanner::identity(&a.exe, false).unwrap_or_default(),
             };
-            if let Ok(scan) = scanner::run(p, vec![c.rule()], stop, None) {
+            if let Ok(scan) = scanner::run(p, vec![c.rule()], stop, None, disabled) {
                 out.push((r, scan.stats[0].bytes))
             }
         } else if depth < 3 {

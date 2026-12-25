@@ -5,14 +5,16 @@ pub const WIDTH: i32 = 400;
 pub const HEIGHT: i32 = 378;
 pub const SIDEBAR_X: i32 = 80;
 impl Ui {
-    fn hit(&mut self, c: &Canvas, a: Action, x: i32, y: i32, w: i32, h: i32, tip: &str) {
+    pub(super) fn hit(&mut self, c: &Canvas, a: Action, x: i32, y: i32, w: i32, h: i32, tip: &str) {
         self.hits.push(Hit {
             rect: c.rect(x, y, w, h),
             action: a,
             tip: tip.into(),
         });
         if self.focus == Some(a) || self.hover == Some(a) {
-            let radius = if self.page == Confirm && matches!(a, Back | Delete) {
+            let radius = if matches!(self.page, Confirm | LogDelete(_) | LogEnable(_))
+                && matches!(a, Back | Delete | LogAccept)
+            {
                 17
             } else {
                 6
@@ -34,7 +36,7 @@ impl Ui {
             }
         }
     }
-    fn button(
+    pub(super) fn button(
         &mut self,
         c: &mut Canvas,
         a: Action,
@@ -51,7 +53,11 @@ impl Ui {
             y + 2,
             w - 4,
             31,
-            if self.page == Confirm { 15 } else { 6 },
+            if matches!(self.page, Confirm | LogDelete(_) | LogEnable(_)) {
+                15
+            } else {
+                6
+            },
             if light {
                 if lit {
                     WHITE
@@ -358,7 +364,12 @@ impl Ui {
             if a == LogForget && self.pref.log_folders.is_empty() {
                 continue;
             }
-            let y = 68 + 43 * i as i32;
+            let y = match a {
+                LogReview => logs::List::Review.anchor(),
+                LogArchives => logs::List::Archives.anchor(),
+                LogForget => logs::List::Forget.anchor(),
+                _ => 68 + 43 * i as i32,
+            };
             self.hit(c, a, 14, y, 372, 42, "");
             c.label(name, 23, y, 283, 42, 16, WHITE);
             if a == LogAlerts {
@@ -759,7 +770,9 @@ impl Ui {
             return;
         }
         let title = match self.page {
-            LogPage => "Журналы приложений",
+            LogPage | LogFolders(_) | LogFiles | LogDelete(_) | LogEnable(_) => {
+                "Журналы приложений"
+            }
             Apps => "Кэш приложений",
             Add => "Добавить приложение",
             Installed => "Из установленных",
@@ -777,6 +790,10 @@ impl Ui {
         c.line(22, 58, 378, 58, 1., 0x48484c);
         match self.page {
             LogPage => self.logs_view(c),
+            LogFolders(_) | LogFiles | LogDelete(_) | LogEnable(_) => {
+                self.logs_view(c);
+                self.log_overlay(c);
+            }
             Apps => self.apps_view(c),
             Add => {
                 for (i, (ext, s)) in [

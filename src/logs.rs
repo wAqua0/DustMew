@@ -1,5 +1,23 @@
 use super::*;
 use scanner::{identity, Id};
+use std::sync::Mutex;
+
+pub fn excluded(disabled: &BTreeSet<PathBuf>, path: &Path) -> bool {
+    disabled.iter().any(|dir| within(path, dir))
+}
+
+impl Prefs {
+    fn toggle_log_folder(&mut self, dir: &Path) {
+        if excluded(&self.disabled_logs, dir) {
+            self.disabled_logs
+                .retain(|d| !(within(dir, d) && within(d, dir)));
+        } else {
+            self.disabled_logs.insert(dir.into());
+            // Re-enabling manual cleanup must never silently resume archive deletion.
+            self.archives.retain(|path, _| !within(path, dir));
+        }
+    }
+}
 
 fn allowed(paths: &Paths, dir: &Path) -> bool {
     let Some(relative) = [&paths.local, &paths.roaming]
@@ -66,9 +84,9 @@ fn folders(paths: &Paths, extra: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
-struct LogFile {
-    path: PathBuf,
-    stamp: scanner::Stamp,
+pub struct LogFile {
+    pub path: PathBuf,
+    pub stamp: scanner::Stamp,
 }
 
 fn files(dir: &Path) -> Vec<LogFile> {
@@ -89,11 +107,15 @@ fn files(dir: &Path) -> Vec<LogFile> {
 
 fn remove_checked(
     paths: &Paths,
+    disabled: &BTreeSet<PathBuf>,
     dir: &Path,
     folder: Id,
     file: &LogFile,
-    delete: fn(File) -> Result<(), &'static str>,
+    delete: impl FnOnce(File) -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
+    if excluded(disabled, dir) {
+        return Err("Папка исключена из очистки.");
+    }
     if !allowed(paths, dir)
         || file.path.parent() != Some(dir)
         || !log_name(&leaf(&file.path))
@@ -128,7 +150,12 @@ fn expired(name: &str, modified: u64, now: u64) -> bool {
         && log_name(name)
         && !name.ends_with(".log")
 }
-fn clean_archives(paths: &Paths, dirs: BTreeMap<PathBuf, Id>, stop: &AtomicBool) -> usize {
+fn clean_archives(
+    paths: &Paths,
+    dirs: BTreeMap<PathBuf, Id>,
+    disabled: &BTreeSet<PathBuf>,
+    stop: &Mutex<bool>,
+) -> usize {
     let mut time = FILETIME::default();
     unsafe {
         windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime(&mut time);
@@ -136,15 +163,23 @@ fn clean_archives(paths: &Paths, dirs: BTreeMap<PathBuf, Id>, stop: &AtomicBool)
     let now = ((time.dwHighDateTime as u64) << 32) | time.dwLowDateTime as u64;
     let mut count = 0;
     for (dir, id) in dirs {
-        if !allowed(paths, &dir) || identity(&dir, true) != Some(id) {
+        if excluded(disabled, &dir) || !allowed(paths, &dir) || identity(&dir, true) != Some(id) {
             continue;
         }
         for file in files(&dir) {
-            if stop.load(Ordering::Relaxed) {
+            if *stop.lock().unwrap() {
                 return count;
             }
             if expired(&leaf(&file.path), file.stamp.time, now)
-                && remove_checked(paths, &dir, id, &file, cleaner::mark_delete).is_ok()
+                && remove_checked(paths, disabled, &dir, id, &file, |handle| {
+                    // Serialize the final deletion with changes to the folder switches.
+                    let stopped = stop.lock().unwrap();
+                    if *stopped {
+                        return Err("Очистка остановлена.");
+                    }
+                    cleaner::mark_delete(handle)
+                })
+                .is_ok()
             {
                 count += 1;
             }
@@ -193,17 +228,50 @@ fn additions(before: &Snapshot, after: &Snapshot) -> Option<String> {
     (count > 0).then(|| format!("Новые журналы ({count}) • {}", names.join(", ")))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum List {
+    Review,
+    Archives,
+    Forget,
+}
+
+impl List {
+    pub fn anchor(self) -> i32 {
+        match self {
+            Self::Review => 111,
+            Self::Archives => 154,
+            Self::Forget => 240,
+        }
+    }
+    pub fn rows(self) -> i32 {
+        if self == Self::Archives {
+            3
+        } else {
+            4
+        }
+    }
+}
+
+pub struct Folder {
+    pub dir: PathBuf,
+    id: Id,
+    pub files: Vec<LogFile>,
+}
+
 #[derive(Default)]
 pub struct Monitor {
     previous: Option<Snapshot>,
     job: Option<std::thread::JoinHandle<Snapshot>>,
     archive_job: Option<std::thread::JoinHandle<usize>>,
-    stop: Arc<AtomicBool>,
+    stop: Arc<Mutex<bool>>,
+    pub dirs: Vec<PathBuf>,
+    pub current: Option<Folder>,
+    pub folder_scroll: i32,
 }
 
 impl ui::Ui {
     pub fn schedule_archives(&mut self) {
-        self.logs.stop.store(true, Ordering::Relaxed);
+        *self.logs.stop.lock().unwrap() = true;
         unsafe {
             KillTimer(self.h, 8);
             if !self.path.fixture && !self.pref.archives.is_empty() {
@@ -230,7 +298,7 @@ impl ui::Ui {
                 self.cleanup_balloon = false;
                 self.tray_update(Some(&format!("Удалено старых архивов журналов: {n}")));
             }
-            if !self.logs.stop.load(Ordering::Relaxed) {
+            if !*self.logs.stop.lock().unwrap() {
                 unsafe {
                     SetTimer(self.h, 8, 86400000, None);
                 }
@@ -238,11 +306,12 @@ impl ui::Ui {
             }
         }
         let dirs = self.pref.archives.clone();
+        let disabled = self.pref.disabled_logs.clone();
         let paths = self.path.clone();
         self.logs.stop = Arc::default();
         let stop = self.logs.stop.clone();
         self.logs.archive_job = Some(std::thread::spawn(move || {
-            clean_archives(&paths, dirs, &stop)
+            clean_archives(&paths, dirs, &disabled, &stop)
         }));
         unsafe {
             SetTimer(self.h, 8, 1000, None);
@@ -290,151 +359,179 @@ impl ui::Ui {
             }
         }
     }
-    fn archive_menu(&mut self) {
-        let mut dirs = folders(&self.path, &self.pref.log_folders);
-        for dir in self.pref.archives.keys() {
-            if !dirs.contains(dir) {
-                dirs.push(dir.clone());
+    fn log_list(&mut self, mode: List) {
+        let mut dirs = if mode == List::Forget {
+            self.pref.log_folders.iter().cloned().collect()
+        } else {
+            folders(&self.path, &self.pref.log_folders)
+        };
+        if mode == List::Archives {
+            for dir in self.pref.archives.keys() {
+                if !dirs.contains(dir) {
+                    dirs.push(dir.clone());
+                }
             }
         }
-        if dirs.is_empty() {
-            self.warn("Папки журналов не найдены.");
-            return;
-        }
-        let items = dirs
-            .iter()
-            .enumerate()
-            .map(|(i, dir)| {
-                let mode = if self.pref.archives.contains_key(dir) {
-                    "Отключить"
-                } else {
-                    "Включить…"
-                };
-                (
-                    i + 1,
-                    format!("{}  •  {}", mode, dir.display()).replace('&', "&&"),
-                    true,
-                )
-            })
-            .collect();
-        let selected = tray::popup(self.h, items);
-        if selected == 0 {
-            return;
-        }
-        let dir = &dirs[selected - 1];
-        let mut next = self.pref.clone();
-        if next.archives.remove(dir).is_none() {
-            let Some(id) = identity(dir, true) else {
-                return;
-            };
-            if !self.confirm_action(&format!("Ежедневно удалять без корзины архивы .log.old и .log.N старше 30 дней?\n\n{}\n\nОбычные .log останутся. Первая проверка через 30 секунд.",dir.display())){return;}
-            next.archives.insert(dir.clone(), id);
-        }
-        if next.save(&self.path).is_err() {
-            self.warn("Не удалось сохранить настройки.");
-            return;
-        }
-        self.pref = next;
-        self.schedule_archives();
+        self.logs.dirs = dirs;
+        self.logs.current = None;
+        self.go(ui::Page::LogFolders(mode));
     }
 
-    fn review_logs(&mut self) {
-        let dirs = folders(&self.path, &self.pref.log_folders);
-        if dirs.is_empty() {
-            self.warn("Папки журналов не найдены.");
-            return;
+    fn save_log_settings(&mut self, next: Prefs) -> bool {
+        let changed = next.disabled_logs != self.pref.disabled_logs;
+        let reschedule = changed || next.archives != self.pref.archives;
+        let monitor =
+            next.log_alerts != self.pref.log_alerts || next.log_folders != self.pref.log_folders;
+        let mut stop = self.logs.stop.lock().unwrap();
+        if next.save_settings(&self.path).is_err() {
+            drop(stop);
+            self.warn("Не удалось сохранить настройки.");
+            return false;
         }
-        let list = dirs
-            .iter()
-            .enumerate()
-            .map(|(i, dir)| {
-                let relative = dir
-                    .strip_prefix(&self.path.local)
-                    .or_else(|_| dir.strip_prefix(&self.path.roaming))
-                    .unwrap_or(dir);
-                let area = if dir.starts_with(&self.path.local) {
-                    "Local"
-                } else {
-                    "Roaming"
-                };
-                (
-                    i + 1,
-                    format!("{}\t{area}", relative.display()).replace('&', "&&"),
-                    true,
-                )
-            })
-            .collect();
-        let cmd = tray::popup(self.h, list);
-        if cmd == 0 {
-            return;
+        if reschedule {
+            *stop = true;
         }
-        let dir = &dirs[cmd - 1];
-        let Some(folder) = identity(dir, true) else {
+        drop(stop);
+        self.pref = next;
+        if reschedule {
+            self.schedule_archives();
+        }
+        if monitor {
+            self.schedule_logs();
+        }
+        true
+    }
+
+    fn log_switch(&mut self, i: usize, mode: List) {
+        let Some(dir) = self.logs.dirs.get(i).cloned() else {
             return;
         };
-        let mut logs = files(dir);
-        logs.sort_by_key(|file| std::cmp::Reverse(file.stamp.time));
-        let mut items = vec![
-            (1, "Открыть в Проводнике".into(), true),
-            (0, String::new(), false),
-            (
-                2,
-                if logs.is_empty() {
-                    "Нет журналов"
-                } else {
-                    "Выберите журнал для удаления…"
+        let mut next = self.pref.clone();
+        match mode {
+            List::Review => next.toggle_log_folder(&dir),
+            List::Archives => {
+                if next.archives.remove(&dir).is_none() {
+                    if excluded(&next.disabled_logs, &dir) {
+                        return;
+                    }
+                    let Some(id) = identity(&dir, true) else {
+                        return;
+                    };
+                    self.logs.current = Some(Folder {
+                        dir,
+                        id,
+                        files: vec![],
+                    });
+                    self.go(ui::Page::LogEnable(i));
+                    return;
                 }
-                .into(),
-                false,
-            ),
-        ];
-        for (i, file) in logs.iter().enumerate() {
-            let name = file.path.file_name().unwrap().to_string_lossy();
-            items.push((
-                10 + i,
-                format!("{}\t{}", name.replace('&', "&&"), size(file.stamp.size)),
-                true,
-            ));
+            }
+            List::Forget => {
+                next.log_folders.remove(&dir);
+                next.archives.remove(&dir);
+            }
         }
-        let choice = tray::popup(self.h, items);
-        if choice == 1 && identity(dir, true) == Some(folder) {
-            unsafe {
-                if ShellExecuteW(
-                    self.h,
-                    wide("open").as_ptr(),
-                    wide(dir).as_ptr(),
-                    null(),
-                    null(),
-                    SW_SHOWNORMAL,
-                ) as usize
-                    <= 32
-                {
-                    self.warn("Не удалось открыть папку.");
-                }
-            }
-        } else if choice >= 10 {
-            let file = &logs[choice - 10];
-            if self.confirm_action(&format!(
-                "Удалить журнал без возможности восстановления?\n\n{}\n{}",
-                file.path.display(),
-                size(file.stamp.size)
-            )) {
-                if let Err(message) =
-                    remove_checked(&self.path, dir, folder, file, cleaner::mark_delete)
-                {
+        if !self.save_log_settings(next) {
+            return;
+        }
+        if mode == List::Forget {
+            self.logs.dirs.remove(i);
+            self.focus = None;
+            self.hover = None;
+        }
+        if mode == List::Review
+            && self.scan.as_ref().is_some_and(|s| {
+                s.rules
+                    .iter()
+                    .flat_map(|r| &r.roots)
+                    .any(|root| within(root, &dir) || within(&dir, root))
+            })
+        {
+            self.scan = None;
+            self.refresh();
+        }
+    }
+
+    fn open_logs(&mut self, i: usize) {
+        let Some(dir) = self.logs.dirs.get(i) else {
+            return;
+        };
+        if !allowed(&self.path, dir) {
+            return;
+        }
+        let Some(id) = identity(dir, true) else {
+            self.warn("Папка недоступна.");
+            return;
+        };
+        let mut list = files(dir);
+        list.sort_by_key(|file| std::cmp::Reverse(file.stamp.time));
+        self.logs.current = Some(Folder {
+            dir: dir.clone(),
+            id,
+            files: list,
+        });
+        self.go(ui::Page::LogFiles);
+    }
+
+    fn confirm_log_action(&mut self) {
+        let Some(folder) = self.logs.current.as_ref() else {
+            return;
+        };
+        if excluded(&self.pref.disabled_logs, &folder.dir) {
+            return;
+        }
+        match self.page {
+            ui::Page::LogDelete(i) => {
+                let Some(file) = folder.files.get(i) else {
+                    return;
+                };
+                let result = remove_checked(
+                    &self.path,
+                    &self.pref.disabled_logs,
+                    &folder.dir,
+                    folder.id,
+                    file,
+                    cleaner::mark_delete,
+                );
+                self.back();
+                if let Err(message) = result {
                     self.warn(message);
+                } else if let Some(current) = &mut self.logs.current {
+                    current.files.remove(i);
+                    self.finish_scene();
                 }
             }
+            ui::Page::LogEnable(i) => {
+                if self.logs.dirs.get(i) != Some(&folder.dir)
+                    || !allowed(&self.path, &folder.dir)
+                    || identity(&folder.dir, true) != Some(folder.id)
+                {
+                    self.warn("Папка изменилась.");
+                    self.back();
+                    return;
+                }
+                let mut next = self.pref.clone();
+                next.archives.insert(folder.dir.clone(), folder.id);
+                if self.save_log_settings(next) {
+                    self.back()
+                }
+            }
+            _ => (),
         }
     }
 
     pub fn log_action(&mut self, action: ui::Action) {
-        use ui::Action::*;
-        match action {
-            LogAlerts => self.pref.log_alerts = !self.pref.log_alerts,
-            LogReview => return self.review_logs(),
-            LogArchives => return self.archive_menu(),
-            LogAdd => {
+        use ui::{Action::*, Page::*};
+        match (self.page, action) {
+            (LogPage, LogReview) => self.log_list(List::Review),
+            (LogPage, LogArchives) => self.log_list(List::Archives),
+            (LogPage, LogForget) => self.log_list(List::Forget),
+            (LogPage, LogAlerts) => {
+                let mut next = self.pref.clone();
+                next.log_alerts = !next.log_alerts;
+                self.save_log_settings(next);
+            }
+            (LogPage, LogAdd) => {
                 let Some(dir) = (unsafe { discovery::pick(self.h, "") }) else {
                     return;
                 };
@@ -442,30 +539,54 @@ impl ui::Ui {
                     self.warn("Выберите папку Log или Logs приложения в AppData\\Local или AppData\\Roaming.");
                     return;
                 }
-                self.pref.log_folders.insert(dir);
+                let mut next = self.pref.clone();
+                next.log_folders.insert(dir);
+                self.save_log_settings(next);
             }
-            LogForget => {
-                let items = self
-                    .pref
-                    .log_folders
-                    .iter()
-                    .enumerate()
-                    .map(|(i, dir)| (i + 1, dir.display().to_string().replace('&', "&&"), true))
-                    .collect();
-                let n = tray::popup(self.h, items);
-                if n == 0 {
+            (LogFolders(List::Review), LogRow(i)) => self.open_logs(i),
+            (LogFolders(mode), LogSwitch(i)) => self.log_switch(i, mode),
+            (LogFiles, LogRow(i)) => {
+                if self.logs.current.as_ref().is_some_and(|folder| {
+                    i < folder.files.len() && !excluded(&self.pref.disabled_logs, &folder.dir)
+                }) {
+                    self.go(LogDelete(i));
+                }
+            }
+            (LogFiles, LogExplorer) => {
+                let Some(folder) = &self.logs.current else {
+                    return;
+                };
+                if identity(&folder.dir, true) != Some(folder.id) {
                     return;
                 }
-                if let Some(dir) = self.pref.log_folders.iter().nth(n - 1).cloned() {
-                    self.pref.log_folders.remove(&dir);
-                    self.pref.archives.remove(&dir);
-                    self.schedule_archives();
+                unsafe {
+                    if ShellExecuteW(
+                        self.h,
+                        wide("open").as_ptr(),
+                        wide(&folder.dir).as_ptr(),
+                        null(),
+                        null(),
+                        SW_SHOWNORMAL,
+                    ) as usize
+                        <= 32
+                    {
+                        self.warn("Не удалось открыть папку.");
+                    }
                 }
             }
-            _ => return,
+            (_, LogAccept) => self.confirm_log_action(),
+            (LogFolders(_) | LogFiles, LogUp | LogDown) => {
+                let step = if let LogFolders(mode) = self.page {
+                    mode.rows()
+                } else {
+                    List::Review.rows()
+                };
+                self.scroll =
+                    (self.scroll + if action == LogUp { -step } else { step }).clamp(0, self.limit);
+                self.focus = None;
+            }
+            _ => (),
         }
-        self.save();
-        self.schedule_logs();
     }
 }
 
@@ -535,14 +656,74 @@ mod regression {
         let list = files(&dir);
         assert_eq!(list.len(), 1);
         let file = &list[0];
-        assert!(remove_checked(&paths, &dir, id, file, |_| Ok(())).is_ok());
+        assert!(remove_checked(&paths, &Default::default(), &dir, id, file, |_| Ok(())).is_ok());
         let locked = File::open(&path).unwrap();
-        assert!(remove_checked(&paths, &dir, id, file, |_| panic!()).is_err());
+        assert!(remove_checked(&paths, &Default::default(), &dir, id, file, |_| panic!()).is_err());
         drop(locked);
-        assert!(remove_checked(&paths, &dir, (0, 0, 0), file, |_| panic!()).is_err());
+        assert!(remove_checked(
+            &paths,
+            &Default::default(),
+            &dir,
+            (0, 0, 0),
+            file,
+            |_| panic!()
+        )
+        .is_err());
         fs::write(&path, "updated log").unwrap();
-        assert!(remove_checked(&paths, &dir, id, file, |_| panic!()).is_err());
+        assert!(remove_checked(&paths, &Default::default(), &dir, id, file, |_| panic!()).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "updated log");
+    }
+    #[test]
+    fn folder_exclusions_survive_restart_and_override_pending_cleanup() {
+        let paths = Paths::fixture(std::env::temp_dir().join(format!("log-{}", scanner::unique())));
+        fs::create_dir_all(&paths.dir).unwrap();
+        let dir = paths.local.join(r"Example\Logs");
+        let child = dir.join(r"Child\Logs");
+        fs::create_dir_all(&child).unwrap();
+        let mut prefs = Prefs::default();
+        for root in [&dir, &child] {
+            prefs
+                .archives
+                .insert(root.clone(), identity(root, true).unwrap());
+            let file = File::create(root.join("example.log.old")).unwrap();
+            file.set_modified(
+                std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 86400),
+            )
+            .unwrap();
+        }
+        let pending = prefs.archives.clone();
+        let file = &files(&child)[0];
+        prefs.toggle_log_folder(&dir);
+        prefs.save_settings(&paths).unwrap();
+        let mut restored = Prefs::load(&paths);
+        assert!(restored.archives.is_empty());
+        let off = &restored.disabled_logs;
+        assert!(excluded(off, &paths.local.join(r"example\LOGS\child")));
+        assert!(!excluded(off, &paths.local.join(r"Example\LogsExtra")));
+        assert!(remove_checked(&paths, off, &child, pending[&child], file, |_| panic!()).is_err());
+        assert_eq!(
+            clean_archives(&paths, pending.clone(), off, &Mutex::new(false)),
+            0
+        );
+        assert!(file.path.exists() && dir.join("example.log.old").exists());
+        restored.toggle_log_folder(&dir);
+        assert!(restored.archives.is_empty() && restored.disabled_logs.is_empty());
+        fs::write(dir.join("current.log"), "active").unwrap();
+        assert_eq!(
+            clean_archives(
+                &paths,
+                pending.clone(),
+                &restored.disabled_logs,
+                &Mutex::new(true)
+            ),
+            0
+        );
+        assert_eq!(
+            clean_archives(&paths, pending, &restored.disabled_logs, &Mutex::new(false)),
+            2
+        );
+        assert!(dir.join("current.log").exists());
+        fs::remove_dir_all(&paths.home).unwrap();
     }
     #[test]
     fn notifications_count_only_new_files() {

@@ -12,6 +12,10 @@ pub enum Page {
     Updates,
     Installing,
     LogPage,
+    LogFolders(logs::List),
+    LogFiles,
+    LogDelete(usize),
+    LogEnable(usize),
     Apps,
     Add,
     Installed,
@@ -38,6 +42,12 @@ pub enum Action {
     LogArchives,
     LogAdd,
     LogForget,
+    LogRow(usize),
+    LogSwitch(usize),
+    LogExplorer,
+    LogAccept,
+    LogUp,
+    LogDown,
     ToggleHangs,
     LastResult,
     Quit,
@@ -219,7 +229,7 @@ impl Ui {
             let start = Instant::now();
             let (apps, all) = discovery::detect(&p, &pref, &stop);
             let rules = rules(&p, &pref, &apps);
-            let scan = scanner::run(&p, rules, &stop, None);
+            let scan = scanner::run(&p, rules, &stop, None, &pref.disabled_logs);
             Reply::Scanned(scan.map(|s| (apps, all, s)), start.elapsed().as_millis())
         })
     }
@@ -357,9 +367,12 @@ impl Ui {
         }
         let Some(scan) = self.scan.take() else { return };
         let selected = scan.cleanup_ids(&self.pref);
+        let disabled = self.pref.disabled_logs.clone();
         let progress = self.progress.clone();
         self.start("Очистка", move |p, stop| {
-            Reply::Cleaned(cleaner::clean(&p, scan, &selected, &stop, &progress).report(&p))
+            Reply::Cleaned(
+                cleaner::clean(&p, scan, &selected, &stop, &progress, &disabled).report(&p),
+            )
         })
     }
     pub fn go(&mut self, page: Page) {
@@ -372,11 +385,21 @@ impl Ui {
         if self.page == Apps {
             self.offset = self.scroll
         }
-        self.scroll = if page == Apps { self.offset } else { 0 };
+        if matches!(self.page, LogFolders(_)) && page == LogFiles {
+            self.logs.folder_scroll = self.scroll;
+        }
+        self.scroll = match (self.page, page) {
+            (LogFiles, LogFolders(_)) => self.logs.folder_scroll,
+            (_, LogDelete(_) | LogEnable(_))
+            | (LogDelete(_), LogFiles)
+            | (LogEnable(_), LogFolders(_)) => self.scroll,
+            (_, Apps) => self.offset,
+            _ => 0,
+        };
         self.page = page;
         self.bell_started = None;
         self.transition = None;
-        self.focus = if page == Confirm { Some(Back) } else { None };
+        self.focus = matches!(page, Confirm | LogDelete(_) | LogEnable(_)).then_some(Back);
         self.hover = None;
         self.hits.clear();
         let target = self.layout();
@@ -527,6 +550,10 @@ impl Ui {
                 self.hide()
             }
             LogPage | Palette | ResultPage => self.go(Settings),
+            LogFolders(_) => self.go(LogPage),
+            LogFiles => self.go(LogFolders(logs::List::Review)),
+            LogDelete(_) => self.go(LogFiles),
+            LogEnable(_) => self.go(LogFolders(logs::List::Archives)),
             Preview | Suggest => self.go(Setup),
             Installed => self.go(Add),
             Add | Setup => {
@@ -590,7 +617,8 @@ impl Ui {
             }
             Driver => self.open_drivers(),
             Logs => self.go(LogPage),
-            LogAlerts | LogReview | LogArchives | LogAdd | LogForget => self.log_action(act),
+            LogAlerts | LogReview | LogArchives | LogAdd | LogForget | LogRow(_) | LogSwitch(_)
+            | LogExplorer | LogAccept | LogUp | LogDown => self.log_action(act),
             ToggleHangs => {
                 self.pref.watch_hangs = !self.pref.watch_hangs;
                 self.schedule_hangs();
@@ -719,8 +747,9 @@ impl Ui {
             }
             Find => {
                 let a = self.draft.app.clone();
+                let disabled = self.pref.disabled_logs.clone();
                 self.start("Поиск папок", move |p, c| {
-                    Reply::Found(discovery::suggestions(&p, &a, &c))
+                    Reply::Found(discovery::suggestions(&p, &a, &c, &disabled))
                 })
             }
             Use(i) => {
@@ -753,8 +782,9 @@ impl Ui {
                 };
                 d.rule = Some(c.clone());
                 d.reviewed = false;
+                let disabled = self.pref.disabled_logs.clone();
                 self.start("Просмотр", move |p, stop| {
-                    Reply::Reviewed(scanner::preview(&p, c.rule(), &stop))
+                    Reply::Reviewed(scanner::preview(&p, c.rule(), &stop, &disabled))
                 })
             }
             Prev => {
@@ -810,7 +840,12 @@ impl Ui {
                 }
             }
         }
-        if self.motion && matches!(act, Category(_) | Switch(_) | ToggleHangs | LogAlerts | Sub) {
+        if self.motion
+            && matches!(
+                act,
+                Category(_) | Switch(_) | ToggleHangs | LogAlerts | LogSwitch(_) | Sub
+            )
+        {
             self.transition = Some((act, Instant::now()));
         }
         self.redraw()

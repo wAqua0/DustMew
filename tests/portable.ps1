@@ -54,6 +54,11 @@ foreach($name in 'Google\Chrome','Microsoft\Edge'){
 Add-FixtureFile 'Portable\Cache\sample.tmp' 20480
 Add-FixtureFile 'Portable\Cache\other.pdf' 26
 Add-FixtureFile 'Portable\Outside\keep.tmp' 50
+foreach($name in 'Atlas','Breeze','Canvas','Delta','Echo'){
+    Add-FixtureFile "Local\$name\logs\sample.log" 1024
+}
+Add-FixtureFile 'Roaming\Luna\logs\trace.log.old' 8192
+Add-FixtureFile 'Local\Breeze\logs\session.log.1' 4096
 Copy-Item "$env:SystemRoot\System32\where.exe" "$data\Portable\Atlas.exe"
 @(
     @{name='Atlas';id='atlas';exe="$data\Portable\Atlas.exe";icon='C:\Program Files\Git\git-bash.exe'},
@@ -185,6 +190,44 @@ try{
     Invoke-Click 351 89
     if(!(Get-Content $config -Raw | ConvertFrom-Json).log_alerts){throw 'Missing log switch'}
     Invoke-Click 351 89
+    Invoke-Click 119 130
+    Save-Window 'log-folders'
+    $overlay=[SlateTest]::Bounds($hwnd)
+    if(!$compact.Equals($overlay) -or [SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32768'))){throw 'Log list left the panel'}
+    Invoke-Click 345 176
+    Save-Window 'log-excluded'
+    $off=(Get-Content $config -Raw | ConvertFrom-Json).disabled_logs
+    if($off.Count -ne 1 -or $off[0] -ne "$data\Local\Atlas\logs"){throw 'Folder exclusion was not saved'}
+    Invoke-Click 106 176
+    Save-Window 'log-read-only'
+    Invoke-Click 358 176
+    Invoke-Key 27
+    Invoke-Click 100 218
+    Save-Window 'log-files'
+    Invoke-Click 358 176
+    Save-Window 'log-delete'
+    Invoke-Key 13
+    if(@(Get-ChildItem "$data\Local\Breeze\logs").Count -ne 2){throw 'Enter failed to cancel log deletion'}
+    Invoke-Click 358 176
+    Invoke-Click 274 261
+    if(@(Get-ChildItem "$data\Local\Breeze\logs").Count -ne 1 -or !(Test-Path "$data\Local\Atlas\logs\sample.log")){throw 'Wrong log deletion target'}
+    Invoke-Key 27
+    Send-Slate 522 (-120*65536) 0
+    Save-Window 'log-scrolled'
+    Invoke-Key 27
+    Invoke-Click 119 174
+    Save-Window 'log-archives'
+    Invoke-Click 345 218
+    Invoke-Click 345 260
+    Save-Window 'log-opt-in'
+    Invoke-Click 274 261
+    if(!(Get-Content $config -Raw | ConvertFrom-Json).archives."$data\Local\Breeze\logs"){throw 'Wrong folder opted into archives'}
+    Invoke-Key 27
+    Invoke-Click 119 130
+    Invoke-Click 345 218
+    $saved=Get-Content $config -Raw | ConvertFrom-Json
+    if($saved.disabled_logs.Count -ne 2 -or $saved.archives."$data\Local\Breeze\logs"){throw 'Exclusion did not revoke archive cleanup'}
+    Invoke-Key 27
     Invoke-Click 369 29
     Start-Sleep -Milliseconds 180
     Invoke-Click 100 292
@@ -249,6 +292,14 @@ try{
     $proc=Start-SlateTest
     Wait-EventLog 'total=20480'
     $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
+    Open-Panel
+    Invoke-Click 324 29
+    Invoke-Click 118 208
+    Invoke-Click 119 130
+    Save-Window 'log-restarted'
+    Invoke-Click 345 176
+    $restored=Get-Content $config -Raw | ConvertFrom-Json
+    if($restored.disabled_logs.Count -ne 1 -or $restored.disabled_logs[0] -ne "$data\Local\Breeze\logs"){throw 'Folder choices lost on restart'}
     Open-Panel
     Invoke-Click 308 230
     Start-Sleep -Milliseconds 180

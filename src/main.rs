@@ -36,6 +36,7 @@ mod drivers;
 mod hangs;
 #[path = "../tests/inspection.rs"]
 mod inspection;
+mod log_view;
 mod logs;
 mod motion;
 mod tray;

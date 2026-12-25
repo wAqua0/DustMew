@@ -163,6 +163,7 @@ pub fn clean(
     selected: &BTreeSet<String>,
     cancel: &AtomicBool,
     progress: &AtomicU64,
+    disabled: &BTreeSet<PathBuf>,
 ) -> ResultInfo {
     let mut info = ResultInfo::default();
     if !scan.complete {
@@ -202,7 +203,12 @@ pub fn clean(
         if !selected.contains(&r.id) {
             continue;
         }
-        match remove(p, r, &e) {
+        let result = if logs::excluded(disabled, &e.path) {
+            Err("папка исключена из очистки")
+        } else {
+            remove(p, r, &e)
+        };
+        match result {
             Ok(()) => {
                 info.count += 1;
                 info.bytes += e.stamp.size

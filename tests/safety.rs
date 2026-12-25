@@ -49,7 +49,30 @@ fn delete(p: &Paths, s: Scan, id: &str) -> cleaner::ResultInfo {
         &BTreeSet::from([id.to_string()]),
         &NO,
         &AtomicU64::new(0),
+        &Default::default(),
     )
+}
+#[test]
+fn excluded_log_tree_is_safe_even_with_an_older_cache_scan() {
+    let t = Test::new();
+    let c = t.custom();
+    let protected = t.file("Portable/Cache/Example/Logs/child/data.tmp");
+    let disabled = BTreeSet::from([c.root.join("Example/logs")]);
+    let old = run(&t.0, vec![c.rule()], &NO, None, &Default::default()).unwrap();
+    assert_eq!(old.stats[0].count, 2);
+    let fresh = run(&t.0, vec![c.rule()], &NO, None, &disabled).unwrap();
+    assert_eq!(fresh.stats[0].count, 1);
+    let result = cleaner::clean(
+        &t.0,
+        old,
+        &BTreeSet::from([c.id]),
+        &NO,
+        &AtomicU64::new(0),
+        &disabled,
+    );
+    assert_eq!(result.count, 1);
+    assert!(protected.exists());
+    assert!(!c.root.join("a.bin").exists());
 }
 #[test]
 fn custom_changes_and_overlap() {
@@ -71,7 +94,7 @@ fn custom_changes_and_overlap() {
     let hard = c.root.join("hard.tmp");
     fs::hard_link(&outside, &hard).unwrap();
     let p = &t.0;
-    let s = run(p, vec![c.rule(), c.rule()], &NO, None).unwrap();
+    let s = run(p, vec![c.rule(), c.rule()], &NO, None, &Default::default()).unwrap();
     assert_eq!(s.stats[0].count, 4);
     assert_eq!(s.stats[1].bytes, 0);
     let new = t.file("Portable/Cache/new.tmp");
@@ -107,7 +130,16 @@ fn locked_cache_is_not_offered_until_released() {
         .share_mode(0)
         .open(&busy)
         .unwrap();
-    let scan = || run(p, rules(p, &Prefs::default(), &[]), &NO, None).unwrap();
+    let scan = || {
+        run(
+            p,
+            rules(p, &Prefs::default(), &[]),
+            &NO,
+            None,
+            &Default::default(),
+        )
+        .unwrap()
+    };
     let s = scan();
     let selected = BTreeSet::from(["system.shader".to_owned()]);
     assert_eq!(s.selected(&selected), (4, 1));
@@ -150,7 +182,7 @@ fn custom_review_and_replacement() {
     assert!(!approved(p, &c.app, c.app.exe.parent().unwrap()));
     let other = t.file("Portable/Cache/child/ignored.tmp");
     c.recursive = false;
-    let (_, stat) = preview(p, c.rule(), &NO).unwrap();
+    let (_, stat) = preview(p, c.rule(), &NO, &Default::default()).unwrap();
     assert_eq!(stat.count, 1);
     assert!(other.exists());
     let mut prefs = Prefs::default();
@@ -161,7 +193,7 @@ fn custom_review_and_replacement() {
     let pref = Prefs::load(p);
     assert_eq!(pref.custom.len(), 1);
     assert!(pref.selected.contains(&c.id));
-    let s = run(p, vec![c.rule()], &NO, None).unwrap();
+    let s = run(p, vec![c.rule()], &NO, None, &Default::default()).unwrap();
     fs::rename(&c.app.exe, p.home.join("moved.exe")).unwrap();
     assert_eq!(delete(p, s, &c.id).count, 0);
     fs::rename(p.home.join("moved.exe"), &c.app.exe).unwrap();
@@ -186,7 +218,7 @@ fn independent_browsers() {
     }
     let (apps, _) = discovery::detect(p, &pref, &NO);
     assert_eq!(apps.len(), 2);
-    let s = run(p, rules(p, &pref, &apps), &NO, None).unwrap();
+    let s = run(p, rules(p, &pref, &apps), &NO, None, &Default::default()).unwrap();
     assert_eq!(s.selected(&BTreeSet::from(["chrome.web".into()])), (4, 1));
     assert_eq!(delete(p, s, "chrome.web").count, 1);
     assert!(base(p, "edge")
@@ -212,12 +244,12 @@ fn system_filters_and_cancel() {
         t.file(p.local.join(path));
     }
     let rs = rules(p, &Prefs::default(), &[]);
-    let s = run(p, rs.clone(), &NO, None).unwrap();
+    let s = run(p, rs.clone(), &NO, None, &Default::default()).unwrap();
     assert_eq!(
         s.stats.iter().map(|s| s.bytes).collect::<Vec<_>>(),
         [4, 4, 8]
     );
-    let cancelled = run(p, rs, &AtomicBool::new(true), None).unwrap();
+    let cancelled = run(p, rs, &AtomicBool::new(true), None, &Default::default()).unwrap();
     assert!(!cancelled.complete);
     assert_eq!(delete(p, cancelled, "system.temp").count, 0);
     assert_eq!(size(1642824990), "1,53 ГБ");
@@ -228,17 +260,18 @@ fn process_guard_and_cancellation() {
     let c = t.custom();
     let mut r = c.rule();
     r.processes.push(leaf(&std::env::current_exe().unwrap()));
-    let s = run(&t.0, vec![r], &NO, None).unwrap();
+    let s = run(&t.0, vec![r], &NO, None, &Default::default()).unwrap();
     let result = delete(&t.0, s, &c.id);
     assert_eq!(result.skipped, 1);
     assert_eq!(result.count, 0);
-    let s = run(&t.0, vec![c.rule()], &NO, None).unwrap();
+    let s = run(&t.0, vec![c.rule()], &NO, None, &Default::default()).unwrap();
     let result = cleaner::clean(
         &t.0,
         s,
         &BTreeSet::from([c.id]),
         &AtomicBool::new(true),
         &AtomicU64::new(0),
+        &Default::default(),
     );
     assert!(result.stopped);
     assert_eq!(result.count, 0);
@@ -264,7 +297,7 @@ fn packages_profiles_and_exclusions() {
     t.file(root.join(r"Cache\Cache_Data\Cookies"));
     let prefs = Prefs::default();
     let (apps, _) = discovery::detect(p, &prefs, &NO);
-    let s = run(p, rules(p, &prefs, &apps), &NO, None).unwrap();
+    let s = run(p, rules(p, &prefs, &apps), &NO, None, &Default::default()).unwrap();
     for id in ["vscode.vsix", "gradle.build", "firefox.web", "chrome.web"] {
         assert_eq!(s.selected(&BTreeSet::from([id.into()])), (4, 1), "{id}");
     }

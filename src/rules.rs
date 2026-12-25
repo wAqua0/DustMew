@@ -141,7 +141,7 @@ pub fn protected(name: &str) -> bool {
                 | "local state"
         )
 }
-fn within(a: &Path, b: &Path) -> bool {
+pub fn within(a: &Path, b: &Path) -> bool {
     Path::new(&a.to_string_lossy().to_lowercase()).starts_with(b.to_string_lossy().to_lowercase())
 }
 pub fn approved(p: &Paths, app: &App, dir: &Path) -> bool {

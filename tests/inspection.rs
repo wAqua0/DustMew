@@ -46,7 +46,13 @@ unsafe fn capture(ui: &mut ui::Ui, name: &str) -> io::Result<()> {
 }
 pub unsafe fn run(ui: &mut ui::Ui) -> io::Result<()> {
     let (main, all) = discovery::detect(&ui.path, &ui.pref, &ui.cancel);
-    let scan = scanner::run(&ui.path, rules(&ui.path, &ui.pref, &main), &ui.cancel, None)?;
+    let scan = scanner::run(
+        &ui.path,
+        rules(&ui.path, &ui.pref, &main),
+        &ui.cancel,
+        None,
+        &ui.pref.disabled_logs,
+    )?;
     let results = scan
         .rules
         .iter()

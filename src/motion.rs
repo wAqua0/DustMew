@@ -368,6 +368,27 @@ impl Ui {
                         SRCCOPY,
                     );
                 }
+            } else if let (ui::Page::LogPage, ui::Page::LogFolders(mode))
+            | (ui::Page::LogFolders(mode), ui::Page::LogPage) = (old.page, new.page)
+            {
+                let (base, panel, p) = if old.page == ui::Page::LogPage {
+                    (old, new, t)
+                } else {
+                    (new, old, 1. - t)
+                };
+                base.blend(c.dc, 0, 1.);
+                // Fade the backdrop and reveal the list from its own settings row.
+                let top = px(mode.anchor(), self.scale);
+                let bottom = px(mode.anchor() + 42, self.scale);
+                let height = px(44 + 42 * mode.rows(), self.scale);
+                let amount = (height as f32 * p).round() as i32;
+                let (y1, y2) = if mode == logs::List::Forget {
+                    (top - height, top - amount)
+                } else {
+                    (bottom + amount, bottom + height)
+                };
+                ExcludeClipRect(c.dc, px(12, self.scale), y1, px(388, self.scale), y2);
+                panel.blend(c.dc, 0, p);
             } else if matches!(
                 (old.page, new.page),
                 (ui::Page::Main, ui::Page::Settings) | (ui::Page::Settings, ui::Page::Main)
@@ -389,6 +410,10 @@ impl Ui {
             } else if matches!(
                 (old.page, new.page),
                 (ui::Page::Main, ui::Page::Confirm)
+                    | (ui::Page::LogFiles, ui::Page::LogDelete(_))
+                    | (ui::Page::LogDelete(_), ui::Page::LogFiles)
+                    | (ui::Page::LogFolders(_), ui::Page::LogEnable(_))
+                    | (ui::Page::LogEnable(_), ui::Page::LogFolders(_))
                     | (ui::Page::Confirm, ui::Page::Main)
                     | (ui::Page::Main, ui::Page::Updates)
                     | (ui::Page::Updates, ui::Page::Main)

@@ -194,6 +194,7 @@ pub fn run(
     rules: Vec<Rule>,
     cancel: &AtomicBool,
     mut preview: Option<&mut dyn Write>,
+    disabled: &BTreeSet<PathBuf>,
 ) -> io::Result<Scan> {
     // The one-shot inspection has no deletion manifest or cleanup path.
     let mut out = BufWriter::new(if p.inspect {
@@ -217,6 +218,9 @@ pub fn run(
             continue;
         }
         for (j, root) in r.roots.iter().enumerate() {
+            if logs::excluded(disabled, root) {
+                continue;
+            }
             if matches!(fs::symlink_metadata(root),Err(e) if e.kind()==io::ErrorKind::NotFound) {
                 continue;
             }
@@ -266,6 +270,7 @@ pub fn run(
                         reason = "ссылка или системный файл"
                     } else if m.is_dir() {
                         if r.recursive
+                            && !logs::excluded(disabled, &path)
                             && !protected(&leaf(&path))
                             && !((r.kind == "temp" || r.kind == "custom")
                                 && [".git", "Cargo.toml", "package.json", "Preferences"]
@@ -342,9 +347,14 @@ pub fn run(
         complete: complete && !cancel.load(Ordering::Relaxed),
     })
 }
-pub fn preview(p: &Paths, r: Rule, cancel: &AtomicBool) -> io::Result<(File, Stat)> {
+pub fn preview(
+    p: &Paths,
+    r: Rule,
+    cancel: &AtomicBool,
+    disabled: &BTreeSet<PathBuf>,
+) -> io::Result<(File, Stat)> {
     let mut buf = BufWriter::new(scratch(p)?);
-    let scan = run(p, vec![r], cancel, Some(&mut buf))?;
+    let scan = run(p, vec![r], cancel, Some(&mut buf), disabled)?;
     let mut file = buf.into_inner().map_err(|e| e.into_error())?;
     file.rewind()?;
     Ok((file, scan.stats[0].clone()))
