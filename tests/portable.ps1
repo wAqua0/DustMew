@@ -150,6 +150,8 @@ try{
     Start-Sleep -Seconds 5
     $proc.Refresh()
     "Idle 5s CPU $(($proc.TotalProcessorTime-$cpu).TotalMilliseconds) ms, WS $($proc.WorkingSet64), private $($proc.PrivateMemorySize64)"
+    # Simulate Explorer adding an item after the startup scan.
+    Add-FixtureFile 'recycle-bin.fixture' 64MB
     $second=Start-SlateTest
     if(!$second.WaitForExit(3000)){throw 'Second instance stayed alive'}
     Start-Sleep -Milliseconds 350
@@ -165,6 +167,27 @@ try{
     if($width -le 0 -or [Math]::Abs($width*378/400-$height) -gt 1){throw 'Wrong panel proportions'}
     $auto=126357843+481283322+390MB
     Wait-EventLog "total=$($auto+32638138+4096*$Files) "
+    Invoke-Click 174 158
+    if(Select-String -Path $log -Pattern '^confirm' -Quiet){throw 'Disabled bin offered deletion'}
+    Invoke-Click 355 158
+    Save-Window 'recycle-bin'
+    Wait-EventLog "^indicator $($auto+32638138+4096*$Files+64MB) "
+    Invoke-Click 308 237
+    Wait-EventLog "confirm $($auto+32638138+4096*$Files+64MB)"
+    Save-Window 'recycle-combined'
+    Invoke-Key 27
+    Invoke-Click 174 158
+    Wait-EventLog "confirm $(64MB)"
+    Save-Window 'recycle-confirm'
+    Invoke-Key 13
+    if(!(Test-Path "$data\recycle-bin.fixture")){throw 'Enter failed to cancel bin cleanup'}
+    Invoke-Click 174 158
+    Invoke-Click 271 271
+    Wait-EventLog 'Удалено файлов: 1 \(64 МБ\)'
+    Save-Window 'recycle-empty'
+    if((Test-Path "$data\recycle-bin.fixture") -or !(Test-Path "$data\Local\Temp\recent.tmp")){throw 'Bin-only cleanup failed'}
+    if(@(Select-String -Path $log -Pattern "total=$($auto+32638138+4096*$Files) ").Count -lt 2){throw 'Missing post-bin rescan'}
+    Invoke-Click 355 158
     $before=Get-Content $config -Raw
     Invoke-Click 308 230
     Wait-EventLog "confirm $($auto+32638138+4096*$Files)"
@@ -237,12 +260,12 @@ try{
     Assert-NoRowTooltip 174 79
     Invoke-Click 355 71
     Invoke-Click 355 106
-    Invoke-Click 355 141
+    Invoke-Click 355 127
     Invoke-Click 308 230
     Wait-EventLog "confirm $($auto+117553125+25496497)"
     Invoke-Key 27
     Start-Sleep -Milliseconds 180
-    Invoke-Click 174 177
+    Invoke-Click 174 189
     Save-Window 'apps'
     $collapsed=[SlateTest]::Bounds($hwnd)
     Assert-NoRowTooltip 174 159
@@ -349,7 +372,7 @@ try{
     Send-Slate 32769 1 514
     $compact=[SlateTest]::Bounds($hwnd)
     if($compact.R-$compact.X -ne $width -or $compact.B-$compact.Y -ne $height){throw 'App count changed compact size'}
-    Invoke-Click 174 177
+    Invoke-Click 174 189
     Send-Slate 522 (-120*65536) 0
     Save-Window 'many-apps'
     Exit-Tray

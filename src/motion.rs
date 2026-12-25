@@ -409,12 +409,12 @@ impl Ui {
                 drawer.blend(c.dc, shift, 1.);
             } else if matches!(
                 (old.page, new.page),
-                (ui::Page::Main, ui::Page::Confirm)
+                (ui::Page::Main, ui::Page::Confirm { .. })
                     | (ui::Page::LogFiles, ui::Page::LogDelete(_))
                     | (ui::Page::LogDelete(_), ui::Page::LogFiles)
                     | (ui::Page::LogFolders(_), ui::Page::LogEnable(_))
                     | (ui::Page::LogEnable(_), ui::Page::LogFolders(_))
-                    | (ui::Page::Confirm, ui::Page::Main)
+                    | (ui::Page::Confirm { .. }, ui::Page::Main)
                     | (ui::Page::Main, ui::Page::Updates)
                     | (ui::Page::Updates, ui::Page::Main)
                     | (ui::Page::Updates, ui::Page::Installing)

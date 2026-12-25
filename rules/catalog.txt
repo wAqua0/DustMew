@@ -2,6 +2,7 @@
 system|Windows||local|temp|Временные файлы|Temp|temp|Временные файлы без ограничения по возрасту. Незавершённые операции могут потребовать перезапуска.
 system|Windows||local|crash|Отчёты о сбоях|CrashDumps|dmp|Будут удалены только дампы .dmp. Их нельзя будет передать для диагностики.
 system|Windows||local|shader|Кэш шейдеров|NVIDIA\DXCache;NVIDIA\GLCache;D3DSCache|shader|Драйвер создаст шейдеры заново. При первом запуске игр возможны задержки.
+system|Windows||shell|bin|Корзина||bin|Содержимое корзины на всех дисках будет удалено без возможности восстановления.
 chrome|Google Chrome|chrome.exe|chrome|web|Кэш страниц|Cache\Cache_Data|chromium|Страницы и изображения будут загружены заново.
 chrome|Google Chrome|chrome.exe|chrome|code|Кэш кода|Code Cache|chromium|Скрипты сайтов будут скомпилированы заново.
 chrome|Google Chrome|chrome.exe|chrome|gpu|Кэш графики|GPUCache|chromium|Браузер заново создаст графический кэш.

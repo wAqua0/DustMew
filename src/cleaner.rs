@@ -94,6 +94,7 @@ pub struct ResultInfo {
     reasons: BTreeMap<(String, &'static str), u64>,
     pub delta: Option<i128>,
     pub stopped: bool,
+    bin_error: Option<&'static str>,
 }
 impl ResultInfo {
     fn skip(&mut self, category: &str, reason: &'static str, n: u64) {
@@ -151,6 +152,10 @@ impl ResultInfo {
 
     pub fn report(&self, p: &Paths) -> String {
         let mut summary = self.text();
+        if let Some(message) = self.bin_error {
+            summary.push_str("\r\n");
+            summary.push_str(message);
+        }
         if self.write_log(p, &summary).is_err() {
             summary.push_str("\r\nЖурнал не сохранён");
         }
@@ -171,8 +176,12 @@ pub fn clean(
         return info;
     }
     let mut drives = BTreeSet::new();
+    let mut bin = None;
     for (r, s) in scan.rules.iter().zip(&scan.stats) {
         if selected.contains(&r.id) {
+            if r.id == recycle::ID && s.count > 0 {
+                bin = Some(s);
+            }
             for (&reason, &n) in &s.skipped {
                 info.skip(&r.kind, reason, n);
             }
@@ -181,7 +190,7 @@ pub fn clean(
             }
         }
     }
-    let before = free(&drives);
+    let before = if bin.is_none() { free(&drives) } else { None };
     let count = scan.selected(selected).1;
     let mut processed = 0;
     for line in BufReader::new(scan.file).lines() {
@@ -217,6 +226,24 @@ pub fn clean(
         }
         processed += 1;
         progress.store(processed * 100 / count.max(1), Ordering::Relaxed);
+    }
+    if let Some(stat) = bin {
+        if info.stopped || cancel.load(Ordering::Relaxed) {
+            info.stopped = true;
+        } else {
+            match recycle::empty(p, stat, cancel) {
+                Ok(()) => {
+                    info.count += stat.count;
+                    info.bytes += stat.bytes;
+                }
+                Err(reason) => {
+                    info.skip("Корзина", reason, stat.count);
+                    info.bin_error = Some(reason);
+                }
+            }
+            processed += stat.count;
+            progress.store(100, Ordering::Relaxed);
+        }
     }
     if processed < count {
         info.skip("общие", "не обработаны", count - processed);

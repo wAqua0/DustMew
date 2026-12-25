@@ -22,7 +22,7 @@ pub enum Page {
     Setup,
     Preview,
     Suggest,
-    Confirm,
+    Confirm { bin_only: bool },
     ResultPage,
     Palette,
 }
@@ -69,6 +69,7 @@ pub enum Action {
     Use(usize),
     Accept,
     Clean,
+    EmptyBin,
     Delete,
     Stop,
     Prev,
@@ -83,6 +84,7 @@ pub struct Hit {
 }
 pub enum Reply {
     Scanned(io::Result<(Vec<App>, Vec<App>, Scan)>, u128),
+    Bin(scanner::Stat),
     Cleaned(String),
     Reviewed(io::Result<(File, Stat)>),
     Found(Vec<(PathBuf, u64)>),
@@ -277,6 +279,18 @@ impl Ui {
                 }
                 .into();
             }
+            Reply::Bin(stat) if !stopped => {
+                if let Some(scan) = &mut self.scan {
+                    if let Some(i) = scan.rules.iter().position(|r| r.id == recycle::ID) {
+                        scan.stats[i] = stat;
+                        if self.notice == "Не полностью"
+                            && scan.stats.iter().all(|s| s.status.is_empty())
+                        {
+                            self.notice.clear();
+                        }
+                    }
+                }
+            }
             Reply::Cleaned(result) => {
                 self.path.trace(&result);
                 self.result = result;
@@ -350,23 +364,40 @@ impl Ui {
                 .any(|r| r.custom.is_some() && r.included(&self.pref))
         })
     }
-    pub fn ask(&mut self) {
+    pub fn selected_bin_bytes(&self) -> Option<u64> {
+        let scan = self.scan.as_ref()?;
+        scan.rules.iter().zip(&scan.stats).find_map(|(rule, stat)| {
+            (rule.id == recycle::ID && rule.included(&self.pref) && stat.count > 0)
+                .then_some(stat.bytes)
+        })
+    }
+    fn ask(&mut self, bin_only: bool) {
+        let bin = self.selected_bin_bytes();
         if !self.busy.is_empty() || self.total().1 == 0 {
             return;
         }
-        if self.pref.confirm || self.custom_selected() {
-            self.path.trace(&format!("confirm {}", self.total().0));
-            self.show(Confirm);
-        } else {
-            self.delete()
+        if self.pref.confirm || self.custom_selected() || bin.is_some() {
+            let bytes = if bin_only {
+                let Some(bytes) = bin else { return };
+                bytes
+            } else {
+                self.total().0
+            };
+            self.path.trace(&format!("confirm {bytes}"));
+            self.show(Confirm { bin_only });
+        } else if !bin_only {
+            self.delete(false)
         }
     }
-    fn delete(&mut self) {
+    fn delete(&mut self, bin_only: bool) {
         if !self.busy.is_empty() {
             return;
         }
         let Some(scan) = self.scan.take() else { return };
-        let selected = scan.cleanup_ids(&self.pref);
+        let mut selected = scan.cleanup_ids(&self.pref);
+        if bin_only {
+            selected.retain(|id| id == recycle::ID);
+        }
         let disabled = self.pref.disabled_logs.clone();
         let progress = self.progress.clone();
         self.start("Очистка", move |p, stop| {
@@ -399,7 +430,7 @@ impl Ui {
         self.page = page;
         self.bell_started = None;
         self.transition = None;
-        self.focus = matches!(page, Confirm | LogDelete(_) | LogEnable(_)).then_some(Back);
+        self.focus = matches!(page, Confirm { .. } | LogDelete(_) | LogEnable(_)).then_some(Back);
         self.hover = None;
         self.hits.clear();
         let target = self.layout();
@@ -465,7 +496,7 @@ impl Ui {
                     }
                     configure(2, 30, 106, 340, h - 221, &text, "");
                 }
-                Confirm if self.custom_selected() => {
+                Confirm { bin_only: false } if self.custom_selected() => {
                     configure(2, 54, 118, 292, 108, &self.summary(), "")
                 }
                 _ => (),
@@ -545,7 +576,7 @@ impl Ui {
         match self.page {
             Main => self.hide(),
             Installing => return,
-            Confirm | ResultPage if self.hidden_before => {
+            Confirm { .. } | ResultPage if self.hidden_before => {
                 self.hidden_before = false;
                 self.hide()
             }
@@ -596,7 +627,7 @@ impl Ui {
             Edit(i) => unsafe {
                 SetFocus(self.edits[i]);
             },
-            Close if self.page == Confirm => self.back(),
+            Close if matches!(self.page, Confirm { .. }) => self.back(),
             Close => self.hide(),
             Back => self.back(),
             Stop => {
@@ -707,7 +738,7 @@ impl Ui {
                             .iter()
                             .take_while(|x| x.action != Expand(i))
                             .filter(|x| {
-                                matches!(x.action, Expand(_) | Category(3..) | Configure(_))
+                                matches!(x.action, Expand(_) | Category(4..) | Configure(_))
                             })
                             .count() as i32;
                         self.scroll += ((need + 36) / 37).min(visible_before);
@@ -832,11 +863,11 @@ impl Ui {
                 self.go(Apps);
                 self.refresh()
             }
-            Clean => self.ask(),
+            Clean | EmptyBin => self.ask(act == EmptyBin),
             Delete => {
-                if self.page == Confirm {
+                if let Confirm { bin_only } = self.page {
                     self.back();
-                    self.delete()
+                    self.delete(bin_only)
                 }
             }
         }

@@ -83,7 +83,7 @@ impl Ui {
                     | Action::Use(_)
                     | Action::Expand(_)
                     | Action::Configure(_)
-                    | Action::Category(3..)
+                    | Action::Category(4..)
             )
         };
         if let Some(i) = idx.filter(|i| in_list(&actions[*i])) {
@@ -175,7 +175,7 @@ impl Ui {
                                     | Action::Use(_)
                                     | Action::Expand(_)
                                     | Action::Configure(_)
-                                    | Action::Category(3..)
+                                    | Action::Category(4..)
                             )
                         });
                         self.focus = if self.focus_edge < 0 {
@@ -286,7 +286,7 @@ impl Ui {
                     Page::Apps
                         | Page::Installed
                         | Page::Suggest
-                        | Page::Confirm
+                        | Page::Confirm { .. }
                         | Page::LogFolders(_)
                         | Page::LogFiles
                 ) {

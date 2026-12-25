@@ -39,6 +39,7 @@ mod inspection;
 mod log_view;
 mod logs;
 mod motion;
+mod recycle;
 mod tray;
 mod ui;
 mod update;

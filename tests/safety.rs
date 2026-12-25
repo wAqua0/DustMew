@@ -247,12 +247,92 @@ fn system_filters_and_cancel() {
     let s = run(p, rs.clone(), &NO, None, &Default::default()).unwrap();
     assert_eq!(
         s.stats.iter().map(|s| s.bytes).collect::<Vec<_>>(),
-        [4, 4, 8]
+        [4, 4, 8, 0]
     );
     let cancelled = run(p, rs, &AtomicBool::new(true), None, &Default::default()).unwrap();
     assert!(!cancelled.complete);
     assert_eq!(delete(p, cancelled, "system.temp").count, 0);
     assert_eq!(size(1642824990), "1,53 ГБ");
+}
+#[test]
+fn recycle_bin_is_opt_in_and_counted_once_in_combined_cleanup() {
+    let t = Test::new();
+    let bin = t.file("recycle-bin.fixture");
+    let temp = t.file("Local/Temp/one.tmp");
+    let p = &t.0;
+    let mut prefs = Prefs::default();
+    prefs.selected.insert("system.temp".into());
+    let scan = || {
+        run(
+            p,
+            rules(p, &Prefs::default(), &[]),
+            &NO,
+            None,
+            &Default::default(),
+        )
+        .unwrap()
+    };
+    let s = scan();
+    let selected = s.cleanup_ids(&prefs);
+    assert_eq!(s.selected(&selected), (4, 1));
+    let result = cleaner::clean(
+        p,
+        s,
+        &selected,
+        &NO,
+        &AtomicU64::new(0),
+        &Default::default(),
+    );
+    assert_eq!(result.count, 1);
+    assert!(bin.exists() && !temp.exists());
+
+    prefs.selected.insert(recycle::ID.into());
+    prefs.save_settings(p).unwrap();
+    t.file("Local/Temp/one.tmp");
+    let s = scan();
+    let selected = s.cleanup_ids(&Prefs::load(p));
+    assert_eq!(s.selected(&selected), (8, 2));
+    let result = cleaner::clean(
+        p,
+        s,
+        &selected,
+        &NO,
+        &AtomicU64::new(0),
+        &Default::default(),
+    );
+    assert_eq!((result.bytes, result.count, result.skipped), (8, 2, 0));
+    assert!(!bin.exists() && !temp.exists());
+    assert_eq!(scan().selected(&selected), (0, 0));
+}
+#[test]
+fn changed_or_cancelled_recycle_bin_is_preserved() {
+    let t = Test::new();
+    let bin = t.file("recycle-bin.fixture");
+    let p = &t.0;
+    let scan = || {
+        run(
+            p,
+            rules(p, &Prefs::default(), &[]),
+            &NO,
+            None,
+            &Default::default(),
+        )
+        .unwrap()
+    };
+    let s = scan();
+    fs::write(&bin, "new contents").unwrap();
+    let result = delete(p, s, recycle::ID);
+    assert_eq!((result.count, result.skipped), (0, 1));
+    let result = cleaner::clean(
+        p,
+        scan(),
+        &BTreeSet::from([recycle::ID.to_owned()]),
+        &AtomicBool::new(true),
+        &AtomicU64::new(0),
+        &Default::default(),
+    );
+    assert!(result.stopped);
+    assert_eq!(fs::read_to_string(bin).unwrap(), "new contents");
 }
 #[test]
 fn process_guard_and_cancellation() {

@@ -211,6 +211,10 @@ pub fn run(
             break;
         }
         let s = &mut stats[ix];
+        if r.id == recycle::ID {
+            *s = recycle::scan(p);
+            continue;
+        }
         if !r.active(p) {
             if r.custom.is_some() {
                 s.status = "Нужна проверка".into()

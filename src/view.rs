@@ -12,7 +12,7 @@ impl Ui {
             tip: tip.into(),
         });
         if self.focus == Some(a) || self.hover == Some(a) {
-            let radius = if matches!(self.page, Confirm | LogDelete(_) | LogEnable(_))
+            let radius = if matches!(self.page, Confirm { .. } | LogDelete(_) | LogEnable(_))
                 && matches!(a, Back | Delete | LogAccept)
             {
                 17
@@ -53,7 +53,7 @@ impl Ui {
             y + 2,
             w - 4,
             31,
-            if matches!(self.page, Confirm | LogDelete(_) | LogEnable(_)) {
+            if matches!(self.page, Confirm { .. } | LogDelete(_) | LogEnable(_)) {
                 15
             } else {
                 6
@@ -101,11 +101,50 @@ impl Ui {
         } else {
             stat.status.clone()
         };
-        let (x, h, sz) = if system { (12, 35, 16) } else { (50, 30, 15) };
+        let bin = r.id == recycle::ID;
+        let (x, h, sz) = if bin {
+            (220, 31, 16)
+        } else if system {
+            (12, 31, 16)
+        } else {
+            (50, 30, 15)
+        };
+        if bin {
+            let enabled = selected && stat.count > 0 && self.busy.is_empty();
+            let hot = enabled && (self.hover == Some(EmptyBin) || self.focus == Some(EmptyBin));
+            if enabled {
+                self.hit(c, EmptyBin, 131, y + 1, 88, 29, "");
+            }
+            c.fill(
+                133,
+                y + 3,
+                84,
+                25,
+                8,
+                if hot {
+                    0x41415c
+                } else if enabled {
+                    0x2d2d42
+                } else {
+                    FIELD
+                },
+            );
+            c.text(
+                "Очистить",
+                133,
+                y,
+                84,
+                h,
+                14,
+                600,
+                if enabled { LILAC } else { MUTED },
+                DT_CENTER,
+            );
+        }
         self.hit(c, Category(i), x, y, WIDTH - 12 - x, h, "");
         if system {
-            c.system(i, y + 5);
-            c.switch(330, y + 5, selected, self.phase(Category(i)));
+            c.system(i, y + 3);
+            c.switch(330, y + 3, selected, self.phase(Category(i)));
         } else if automatic {
             c.fill(65, y + 13, 5, 5, 2, MUTED);
         } else {
@@ -115,7 +154,13 @@ impl Ui {
             &title,
             if system { 56 } else { 90 },
             y,
-            if system { 164 } else { 155 },
+            if bin {
+                74
+            } else if system {
+                164
+            } else {
+                155
+            },
             h,
             sz,
             if system { WHITE } else { SOFT },
@@ -194,10 +239,10 @@ impl Ui {
         self.hit(c, Close, 354, 10, 34, 36, "Скрыть");
         c.line(364, 21, 378, 35, 1.9, WHITE);
         c.line(378, 21, 364, 35, 1.9, WHITE);
-        let top = 54;
+        let top = 50;
         if self.scan.is_some() {
-            for i in 0..3 {
-                self.row(c, i, top + i as i32 * 35, true)
+            for i in 0..4 {
+                self.row(c, i, top + i as i32 * 31, true)
             }
         } else {
             c.label(
@@ -230,33 +275,33 @@ impl Ui {
                 )
             })
             .unwrap_or_else(|| "…".into());
-        self.hit(c, ShowApps, 12, 159, 376, 36, "");
+        self.hit(c, ShowApps, 12, 174, 376, 31, "");
         for i in 0..4 {
-            c.fill(22 + i % 2 * 13, 165 + i / 2 * 13, 10, 10, 3, LILAC);
+            c.fill(22 + i % 2 * 13, 178 + i / 2 * 13, 10, 10, 3, LILAC);
         }
-        c.label("Кэш приложений", 56, 159, 164, 36, 16, WHITE);
-        c.text(&app_size, 222, 159, 94, 36, 16, 600, SOFT, DT_RIGHT);
-        c.label("Авто", 332, 159, 38, 36, 14, LILAC);
-        c.line(375, 173, 379, 177, 1.7, LILAC);
-        c.line(379, 177, 375, 181, 1.7, LILAC);
-        c.fill(13, 203, 374, 54, 13, 0x41415c);
-        c.fill(14, 204, 372, 52, 12, 0x262636);
+        c.label("Кэш приложений", 56, 174, 164, 31, 16, WHITE);
+        c.text(&app_size, 222, 174, 94, 31, 16, 600, SOFT, DT_RIGHT);
+        c.label("Авто", 332, 174, 38, 31, 14, LILAC);
+        c.line(375, 185, 379, 189, 1.7, LILAC);
+        c.line(379, 189, 375, 193, 1.7, LILAC);
+        c.fill(13, 212, 374, 50, 13, 0x41415c);
+        c.fill(14, 213, 372, 48, 12, 0x262636);
         let (bytes, count) = self.total();
         let amount = if self.scan.is_some() {
             size(bytes)
         } else {
             "…".into()
         };
-        c.text(&amount, 26, 203, 199, 54, 25, 700, LILAC, 0);
+        c.text(&amount, 26, 212, 199, 50, 25, 700, LILAC, 0);
         let enabled = self.busy.is_empty() && count > 0;
         let hot = enabled && (self.hover == Some(Clean) || self.focus == Some(Clean));
         if enabled {
-            self.hit(c, Clean, 231, 209, 149, 42, "");
+            self.hit(c, Clean, 231, 216, 149, 42, "");
         }
         let ink = if enabled { BG } else { MUTED };
         c.fill(
             233,
-            211,
+            218,
             145,
             38,
             10,
@@ -268,8 +313,8 @@ impl Ui {
                 0x383845
             },
         );
-        c.trash(251, 222, ink, hot);
-        c.text("Очистить", 276, 211, 91, 38, 17, 700, ink, 0);
+        c.trash(251, 229, ink, hot);
+        c.text("Очистить", 276, 218, 91, 38, 17, 700, ink, 0);
         for (i, (s, on)) in [
             ("Уведомления", self.pref.notify),
             ("Подтверждать удаление", self.pref.confirm),
@@ -278,10 +323,10 @@ impl Ui {
         .iter()
         .enumerate()
         {
-            let y = 264 + i as i32 * 34;
-            self.hit(c, Switch(i), 12, y, 376, 34, "");
-            c.label(s, 20, y, 300, 34, 16, WHITE);
-            c.switch(330, y + 5, *on, self.phase(Switch(i)));
+            let y = 268 + i as i32 * 33;
+            self.hit(c, Switch(i), 12, y, 376, 33, "");
+            c.label(s, 20, y, 300, 33, 16, WHITE);
+            c.switch(330, y + 4, *on, self.phase(Switch(i)));
         }
     }
     fn settings_view(&mut self, c: &mut Canvas) {
@@ -662,16 +707,22 @@ impl Ui {
         }
     }
 
-    fn confirmation(&mut self, c: &mut Canvas) {
+    fn confirmation(&mut self, c: &mut Canvas, bin_only: bool) {
         c.blur_panel();
         self.hits.clear();
         // Custom rules keep the scrollable text control so the full paths remain readable.
-        let custom = self.custom_selected();
+        let custom = !bin_only && self.custom_selected();
+        let bin = self.selected_bin_bytes();
         let rows = self
             .scan
             .iter()
             .flat_map(|scan| scan.rules.iter().zip(&scan.stats))
-            .filter(|(r, stat)| !custom && stat.count > 0 && r.included(&self.pref))
+            .filter(|(r, stat)| {
+                !custom
+                    && stat.count > 0
+                    && r.included(&self.pref)
+                    && (!bin_only || r.id == recycle::ID)
+            })
             .collect::<Vec<_>>();
         let count = rows.len() as i32;
         let inset = if custom {
@@ -685,7 +736,11 @@ impl Ui {
         c.fill(26, 33 + inset, 348, 312 - 2 * inset, 17, BG);
         c.text("Подтверждение", 46, 44 + inset, 260, 37, 23, 700, WHITE, 0);
         c.label(
-            "Файлы будут удалены без корзины",
+            if bin.is_some() {
+                "Корзина на всех дисках будет очищена"
+            } else {
+                "Файлы будут удалены без корзины"
+            },
             46,
             78 + inset,
             312,
@@ -723,7 +778,11 @@ impl Ui {
         }
         c.label("К очистке", 46, 241 - inset, 130, 39, 17, WHITE);
         c.text(
-            &size(self.total().0),
+            &size(if bin_only {
+                bin.unwrap_or_default()
+            } else {
+                self.total().0
+            }),
             172,
             241 - inset,
             182,
@@ -756,10 +815,10 @@ impl Ui {
         self.hits.clear();
         c.fill(0, 0, WIDTH, h, 0, 0x737378);
         c.fill(1, 1, WIDTH - 2, h - 2, 14, BG);
-        if matches!(self.page, Main | Confirm | Updates | Installing) {
+        if matches!(self.page, Main | Confirm { .. } | Updates | Installing) {
             self.main_view(c);
             match self.page {
-                Confirm => self.confirmation(c),
+                Confirm { bin_only } => self.confirmation(c, bin_only),
                 Updates | Installing => self.updates_view(c),
                 _ => (),
             }

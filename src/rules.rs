@@ -388,6 +388,7 @@ pub fn rules(p: &Paths, pref: &Prefs, apps: &[App]) -> Vec<Rule> {
             continue;
         }
         let roots = match v[3] {
+            "shell" => vec![],
             "home" => vec![p.home.clone()],
             "local" => vec![p.local.clone()],
             "roaming" => vec![p.roaming.clone()],

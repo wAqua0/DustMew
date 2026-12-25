@@ -224,6 +224,9 @@ impl Ui {
             ShowWindow(self.h, SW_SHOW);
             SetForegroundWindow(self.h);
             SetFocus(self.h);
+            if opening && page == Main && self.scan.is_some() {
+                self.start("Проверка", |p, _| ui::Reply::Bin(recycle::scan(&p)));
+            }
         }
     }
     pub fn position(&mut self) {

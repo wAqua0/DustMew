@@ -400,7 +400,14 @@ impl Canvas {
     }
     pub fn system(&self, i: usize, y: i32) {
         let x = 22;
-        if i < 2 {
+        if i == 3 {
+            self.fill(x + 7, y + 1, 10, 4, 2, SOFT);
+            self.fill(x, y + 4, 24, 3, 1, SOFT);
+            self.fill(x + 3, y + 9, 18, 15, 3, SOFT);
+            for dx in [8, 14] {
+                self.fill(x + dx, y + 11, 2, 10, 1, BG);
+            }
+        } else if i < 2 {
             self.fill(x, y, 18, 23, 3, SOFT);
             self.line(x + 11, y, x + 18, y + 7, 2., BG);
             if i == 0 {
