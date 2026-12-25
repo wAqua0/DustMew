@@ -123,6 +123,7 @@ impl Ui {
         }
         match msg {
             WM_PAINT | WM_PRINTCLIENT => {
+                let frame_start = Instant::now();
                 let mut ps = PAINTSTRUCT::default();
                 let dc = if msg == WM_PAINT {
                     BeginPaint(h, &mut ps)
@@ -160,11 +161,19 @@ impl Ui {
                     if self.transition.is_some_and(|(a, _)| self.phase(a) >= 1.) {
                         self.transition = None;
                     }
-                    if self.motion && IsWindowVisible(h) != 0 {
-                        if self.transition.is_some() {
-                            SetTimer(h, 5, 16, None);
-                        } else if self.page == Page::Main && !self.busy.is_empty() {
-                            SetTimer(h, 5, 40, None);
+                    if self.motion
+                        && IsWindowVisible(h) != 0
+                        && (self.transition.is_some()
+                            || self.page == Page::Main && !self.busy.is_empty())
+                    {
+                        // Relative waitable timer deadlines are negative, in 100 ns units.
+                        let budget = 10_000_000 / i64::from(self.refresh_hz);
+                        let spent = (frame_start.elapsed().as_nanos() / 100) as i64;
+                        let due = -(budget - spent).max(1);
+                        if self.frame_timer.is_null()
+                            || SetWaitableTimer(self.frame_timer, &due, 0, None, null(), 0) == 0
+                        {
+                            SetTimer(h, 5, 10, None);
                         }
                     }
                 }
@@ -421,6 +430,8 @@ pub unsafe fn run() {
         focus_edge: 0,
         hover: None,
         motion: motion_enabled(),
+        frame_timer: null_mut(),
+        refresh_hz: 60,
         transition: None,
         busy_since: start,
         expanded: Default::default(),
@@ -463,11 +474,37 @@ pub unsafe fn run() {
         let _ = ui.path.startup(true);
     }
     SetTimer(h, 1, 1800000, None);
+    let timer = CreateWaitableTimerExW(
+        null(),
+        null(),
+        CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+        TIMER_MODIFY_STATE | SYNCHRONIZATION_SYNCHRONIZE,
+    );
+    ui.frame_timer = timer;
 
     ui.refresh();
     STATE.with(|slot| *slot.borrow_mut() = Some(ui));
     let mut msg = MSG::default();
-    while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+    loop {
+        let wait = MsgWaitForMultipleObjectsEx(
+            (!timer.is_null()) as u32,
+            &timer,
+            INFINITE,
+            QS_ALLINPUT,
+            MWMO_INPUTAVAILABLE,
+        );
+        if wait == WAIT_FAILED {
+            break;
+        }
+        if !timer.is_null() && wait == WAIT_OBJECT_0 && IsWindowVisible(h) != 0 {
+            InvalidateRect(h, null(), 0);
+        }
+        if PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) == 0 {
+            continue;
+        }
+        if msg.message == WM_QUIT {
+            break;
+        }
         if msg.message == WM_KEYDOWN
             && edits.contains(&msg.hwnd)
             && matches!(msg.wParam as u16, VK_TAB | VK_ESCAPE | VK_RETURN | VK_APPS)
@@ -477,6 +514,9 @@ pub unsafe fn run() {
         }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+    }
+    if !timer.is_null() {
+        CloseHandle(timer);
     }
     STATE.with(|s| {
         s.borrow_mut().take();

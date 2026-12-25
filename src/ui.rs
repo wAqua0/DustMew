@@ -101,6 +101,8 @@ pub struct Ui {
     pub focus_edge: i32,
     pub hover: Option<Action>,
     pub motion: bool,
+    pub frame_timer: HANDLE,
+    pub refresh_hz: u32,
     pub transition: Option<(Action, Instant)>,
     pub busy_since: Instant,
     pub expanded: BTreeSet<String>,

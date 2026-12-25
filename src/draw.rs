@@ -41,7 +41,18 @@ pub struct Canvas {
 impl Canvas {
     pub unsafe fn new(target: HDC, w: i32, h: i32, s: f32) -> Self {
         let dc = CreateCompatibleDC(target);
-        let bmp = CreateCompatibleBitmap(target, w, h);
+        // Keep the GDI+ drawing surface in CPU memory until the final BitBlt.
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as _,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        };
+        let mut bits = null_mut();
+        let bmp = CreateDIBSection(target, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
         let old = SelectObject(dc, bmp);
         SetBkMode(dc, TRANSPARENT as _);
         let mut g = null_mut();
@@ -128,32 +139,38 @@ impl Canvas {
         self.text(s, x, y, w, h, sz, 600, col, 0)
     }
     pub fn line(&self, x: i32, y: i32, xx: i32, yy: i32, th: f32, c: u32) {
+        self.stroke([x, y, xx, yy].map(|v| self.p(v) as f32), th, c)
+    }
+    fn stroke(&self, [x, y, xx, yy]: [f32; 4], th: f32, c: u32) {
         unsafe {
             let mut pen = null_mut();
             gp::GdipCreatePen1(0xff000000 | c, th * self.scale, gp::UnitPixel, &mut pen);
-            gp::GdipDrawLineI(self.g, pen, self.p(x), self.p(y), self.p(xx), self.p(yy));
+            gp::GdipDrawLine(self.g, pen, x, y, xx, yy);
             gp::GdipDeletePen(pen);
         }
     }
     pub fn fill(&self, x: i32, y: i32, w: i32, h: i32, r: i32, c: u32) {
+        self.fill_px([x, y, w, h, r].map(|v| self.p(v) as f32), c)
+    }
+    fn fill_px(&self, [x, y, w, h, r]: [f32; 5], c: u32) {
         unsafe {
             let mut b = null_mut();
             gp::GdipCreateSolidFill(0xff000000 | c, &mut b);
             let brush = b as *mut gp::GpBrush;
-            let (x, y, w, h, r) = (self.p(x), self.p(y), self.p(w), self.p(h), self.p(r));
-            if r == 0 {
-                gp::GdipFillRectangleI(self.g, brush, x, y, w, h);
+            let d = 2. * r;
+            if r == 0. {
+                gp::GdipFillRectangle(self.g, brush, x, y, w, h);
             } else {
-                for xx in [x, x + w - r * 2] {
-                    for yy in [y, y + h - r * 2] {
-                        gp::GdipFillEllipseI(self.g, brush, xx, yy, 2 * r, 2 * r);
+                for xx in [x, x + w - d] {
+                    for yy in [y, y + h - d] {
+                        gp::GdipFillEllipse(self.g, brush, xx, yy, d, d);
                     }
                 }
-                if w > 2 * r {
-                    gp::GdipFillRectangleI(self.g, brush, x + r, y, w - 2 * r, h);
+                if w > d {
+                    gp::GdipFillRectangle(self.g, brush, x + r, y, w - d, h);
                 }
-                if h > 2 * r {
-                    gp::GdipFillRectangleI(self.g, brush, x, y + r, w, h - 2 * r);
+                if h > d {
+                    gp::GdipFillRectangle(self.g, brush, x, y + r, w, h - d);
                 }
             }
             gp::GdipDeleteBrush(brush);
@@ -181,40 +198,56 @@ impl Canvas {
     }
     pub fn check(&self, x: i32, y: i32, state: u8, t: f32) {
         // Squash, rebound and settle without moving the hit target.
-        let d = (3.4 * (1. - t) * (t * std::f32::consts::TAU).sin()).round() as i32;
-        self.fill(
-            x - d,
-            y + d,
-            21 + 2 * d,
-            21 - 2 * d,
-            7,
-            if state == 0 { 0xa2a2a9 } else { WHITE },
-        );
+        let d = 3.4 * (1. - t) * (t * std::f32::consts::TAU).sin();
+        let rect = |inset: f32| {
+            let side = 21. - 2. * inset;
+            [
+                x as f32 + inset - d,
+                y as f32 + inset + d,
+                side + 2. * d,
+                side - 2. * d,
+                7. - inset,
+            ]
+            .map(|v| v * self.scale)
+        };
+        self.fill_px(rect(0.), if state == 0 { 0xa2a2a9 } else { WHITE });
         if state == 0 {
-            self.fill(x + 2 - d, y + 2 + d, 17 + 2 * d, 17 - 2 * d, 5, BG)
+            self.fill_px(rect(2.), BG)
         } else if state == 2 {
             self.fill(x + 5, y + 9, 11, 3, 1, BG)
         } else {
-            let a = (4. * (t * 3.).min(1.)).round() as i32;
-            let b = (8. * (t * 2. - 0.6).clamp(0., 1.)).round() as i32;
-            self.line(x + 5, y + 10, x + 5 + a, y + 10 + a, 2.4, BG);
-            if b > 0 {
-                self.line(x + 8, y + 15, x + 9 + b, y + 14 - b, 2.4, BG)
+            let (x, y) = (x as f32, y as f32);
+            let a = 4. * (t * 3.).min(1.);
+            let b = 8. * (t * 2. - 0.6).clamp(0., 1.);
+            self.stroke(
+                [x + 5., y + 10., x + 5. + a, y + 10. + a].map(|v| v * self.scale),
+                2.4,
+                BG,
+            );
+            if b > 0. {
+                self.stroke(
+                    [x + 8., y + 15., x + 9. + b, y + 14. - b].map(|v| v * self.scale),
+                    2.4,
+                    BG,
+                )
             }
         }
     }
     pub fn switch(&self, x: i32, y: i32, on: bool, t: f32) {
         let ease = t * t * (3. - 2. * t);
         let pos = if on { ease } else { 1. - ease };
-        let stretch = (20. * pos * (1. - pos)).round() as i32;
-        let offset = ((27 - stretch) as f32 * pos).round() as i32;
+        let stretch = 20. * pos * (1. - pos);
+        let offset = (27. - stretch) * pos;
         self.fill(x, y, 51, 24, 12, if on { WHITE } else { 0x45454a });
-        self.fill(
-            x + 3 + offset,
-            y + 3,
-            18 + stretch,
-            18,
-            9,
+        self.fill_px(
+            [
+                x as f32 + 3. + offset,
+                y as f32 + 3.,
+                18. + stretch,
+                18.,
+                9.,
+            ]
+            .map(|v| v * self.scale),
             if on { BG } else { 0xcacacf },
         );
     }

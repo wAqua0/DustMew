@@ -238,14 +238,24 @@ impl Ui {
                 GetCursorPos(&mut self.origin);
             }
             let monitor = MonitorFromPoint(self.origin, MONITOR_DEFAULTTONEAREST);
-            let mut m = MONITORINFO::default();
-            m.cbSize = size_of_val(&m) as _;
-            if GetMonitorInfoW(monitor, &mut m) == 0 {
+            let mut m = MONITORINFOEXW::default();
+            m.monitorInfo.cbSize = size_of_val(&m) as _;
+            if GetMonitorInfoW(monitor, &mut m.monitorInfo) == 0 {
                 return;
             }
+            let mut mode = DEVMODEW::default();
+            mode.dmSize = size_of_val(&mode) as _;
+            self.refresh_hz =
+                if EnumDisplaySettingsW(m.szDevice.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) != 0
+                    && mode.dmDisplayFrequency > 1
+                {
+                    mode.dmDisplayFrequency
+                } else {
+                    60
+                };
             let (mut dx, mut dy) = (96, 96);
             GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-            let r = m.rcWork;
+            let r = m.monitorInfo.rcWork;
             let raw = if self.path.fixture {
                 fs::read_to_string(self.path.home.join("dpi"))
                     .ok()
