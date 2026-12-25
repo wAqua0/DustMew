@@ -1,5 +1,39 @@
 use super::*;
 
+#[test]
+fn panel_tracks_tray_and_grows_upward() {
+    let work = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1024,
+    };
+    let normal = tray::panel_rect(work, 1124, 440, 546, 12);
+    let expanded = tray::panel_rect(work, 1124, 440, 665, 12);
+    assert!((1188..=1216).contains(&((normal.left + normal.right) / 2)));
+    assert_eq!(normal.bottom, 1012);
+    assert_eq!(expanded.left, normal.left);
+    assert_eq!(expanded.bottom, normal.bottom);
+    assert_eq!(expanded.top, normal.top - 119);
+}
+
+#[test]
+fn panel_respects_both_edges_on_a_scaled_secondary_display() {
+    let work = RECT {
+        left: -1280,
+        top: -50,
+        right: 0,
+        bottom: 710,
+    };
+    for icon in [-1279, -1] {
+        let panel = tray::panel_rect(work, icon, 660, 724, 18);
+        assert!(panel.left >= work.left + 18 && panel.right <= work.right - 18);
+        assert_eq!(panel.right - panel.left, 660);
+        assert_eq!(panel.top, work.top + 18);
+        assert_eq!(panel.bottom, work.bottom - 18);
+    }
+}
+
 // These tests never invoke cleanup. Keep the small fixture for inspection.
 fn fixture() -> Paths {
     let path = std::env::current_dir()

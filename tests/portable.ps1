@@ -144,12 +144,17 @@ try{
     Save-Window 'tray' $menu
     Invoke-Key 27
     if([SlateTest]::IsWindowVisible($menu)){throw 'Menu did not close'}
+    $collapsed=[SlateTest]::Bounds($hwnd)
     Invoke-Click 174 283
     Save-Window 'expanded'
-    Invoke-Click 66 247
+    $expanded=[SlateTest]::Bounds($hwnd)
+    if($expanded.B -ne $collapsed.B -or $expanded.X -ne $collapsed.X){throw 'Panel anchor moved'}
+    if($expanded.Y -ne $collapsed.Y-119){throw 'Three categories and setup row should fit'}
+    Invoke-Click 66 320
     Save-Window 'partial'
-    Invoke-Click 66 247
-    Invoke-Click 174 210
+    Invoke-Click 66 320
+    Invoke-Click 174 283
+    if(([SlateTest]::Bounds($hwnd)).Y -ne $collapsed.Y){throw 'Panel did not shrink'}
     Invoke-Click 88 176
     Invoke-Click 110 89
     Invoke-Click 98 131

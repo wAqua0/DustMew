@@ -1,6 +1,19 @@
 use super::*;
 use draw::px;
 use ui::{Page::*, Ui, ICON};
+
+pub fn panel_rect(work: RECT, anchor: i32, width: i32, height: i32, gap: i32) -> RECT {
+    // Leave room above the status icons to the right of the tray chevron.
+    let left = (anchor - width / 3).clamp(work.left + gap, work.right - width - gap);
+    let bottom = work.bottom - gap;
+    RECT {
+        left,
+        top: bottom - height,
+        right: left + width,
+        bottom,
+    }
+}
+
 pub fn popup(h: HWND, items: Vec<(usize, String, bool)>) -> usize {
     unsafe {
         let menu = CreatePopupMenu();
@@ -198,7 +211,6 @@ impl Ui {
     pub fn show(&mut self, page: ui::Page) {
         unsafe {
             self.hidden_before = IsWindowVisible(self.h) == 0;
-            GetCursorPos(&mut self.origin);
             if page == Main {
                 self.sort()
             }
@@ -210,10 +222,27 @@ impl Ui {
     }
     pub fn position(&mut self) {
         unsafe {
+            let id = NOTIFYICONIDENTIFIER {
+                cbSize: size_of::<NOTIFYICONIDENTIFIER>() as _,
+                hWnd: self.h,
+                uID: 1,
+                ..Default::default()
+            };
+            let mut icon = RECT::default();
+            if Shell_NotifyIconGetRect(&id, &mut icon) >= 0 && icon.right > icon.left {
+                self.origin = POINT {
+                    x: (icon.left + icon.right) / 2,
+                    y: (icon.top + icon.bottom) / 2,
+                };
+            } else if IsWindowVisible(self.h) == 0 {
+                GetCursorPos(&mut self.origin);
+            }
             let monitor = MonitorFromPoint(self.origin, MONITOR_DEFAULTTONEAREST);
             let mut m = MONITORINFO::default();
             m.cbSize = size_of_val(&m) as _;
-            GetMonitorInfoW(monitor, &mut m);
+            if GetMonitorInfoW(monitor, &mut m) == 0 {
+                return;
+            }
             let (mut dx, mut dy) = (96, 96);
             GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
             let r = m.rcWork;
@@ -225,10 +254,13 @@ impl Ui {
             } else {
                 dx
             };
+            let gap = px(12, raw as f32 / 96.);
+            let space = r.bottom - r.top - 2 * gap;
             self.scale = (raw as f32 / 96.)
-                .min((r.right - r.left - 16) as f32 / 440.)
-                .min((r.bottom - r.top - 16) as f32 / 540.);
+                .min((r.right - r.left - 2 * gap) as f32 / 440.)
+                .min(space as f32 / 540.);
             self.height = match self.page {
+                Main => self.main_height().min((space as f32 / self.scale) as i32),
                 Palette => 196,
                 Add => 230,
                 Setup => 478,
@@ -238,7 +270,7 @@ impl Ui {
             };
             let w = px(440, self.scale);
             let h = px(self.height, self.scale);
-            let gap = px(10, self.scale).max(4);
+            let panel = panel_rect(r, self.origin.x, w, h, gap);
             let old = self.editfont;
             self.editfont = draw::font(self.scale, 15, 400);
             for edit in self.edits {
@@ -250,8 +282,8 @@ impl Ui {
             SetWindowPos(
                 self.h,
                 HWND_TOPMOST,
-                r.right - w - gap,
-                r.bottom - h - gap,
+                panel.left,
+                panel.top,
                 w,
                 h,
                 SWP_NOACTIVATE,

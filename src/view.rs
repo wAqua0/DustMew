@@ -114,6 +114,42 @@ impl Ui {
             DT_RIGHT,
         );
     }
+    fn list_top(&self) -> i32 {
+        if self.apps.len() > 8 {
+            225
+        } else {
+            194
+        }
+    }
+    fn main_rows(&self, filter: &str) -> Vec<(Action, i32)> {
+        let mut rows = vec![];
+        if let Some(scan) = &self.scan {
+            let filter = filter.to_lowercase();
+            for (i, a) in self.apps.iter().enumerate() {
+                if !filter.is_empty() && !a.name.to_lowercase().contains(&filter) {
+                    continue;
+                }
+                rows.push((Expand(i), 37));
+                if self.expanded.contains(&a.id) {
+                    for (j, _) in scan
+                        .rules
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| r.owner == a.id)
+                    {
+                        rows.push((Category(j), 30))
+                    }
+                    rows.push((Configure(i), 29));
+                }
+            }
+        }
+        rows
+    }
+    pub fn main_height(&self) -> i32 {
+        // Keep the search field stationary while the user types.
+        let rows: i32 = self.main_rows("").iter().map(|(_, height)| height).sum();
+        self.list_top() + rows + 12 + 192
+    }
     fn main_view(&mut self, c: &mut Canvas) {
         c.logo();
         c.text("Slate", 73, 5, 165, 47, 30, 700, WHITE, 0);
@@ -167,35 +203,13 @@ impl Ui {
             "Добавить программу или настроить папку",
         );
         c.label("+ Добавить приложение", 22, 163, 214, 28, 14, SOFT);
-        let search = self.apps.len() > 8;
-        let start = if search {
+        if self.apps.len() > 8 {
             self.hit(c, Edit(0), 21, 189, 398, 31, "");
             c.fill(21, 189, 398, 31, 6, FIELD);
-            225
-        } else {
-            194
-        };
-        let bottom = self.height - 192;
-        let mut rows = vec![];
-        if let Some(scan) = &self.scan {
-            for (i, a) in self.apps.iter().enumerate() {
-                if !a.name.to_lowercase().contains(&self.filter.to_lowercase()) {
-                    continue;
-                }
-                rows.push((Expand(i), 37));
-                if self.expanded.contains(&a.id) {
-                    for (j, _) in scan
-                        .rules
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, r)| r.owner == a.id)
-                    {
-                        rows.push((Category(j), 30))
-                    }
-                    rows.push((Configure(i), 29));
-                }
-            }
         }
+        let start = self.list_top();
+        let bottom = self.height - 192;
+        let rows = self.main_rows(&self.filter);
         let count = rows.len() as i32;
         let available = bottom - start - 3;
         let mut h = 0;

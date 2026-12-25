@@ -216,7 +216,7 @@ impl Ui {
                 self.hits.clear();
                 self.focus = None;
                 if self.page == Main && unsafe { IsWindowVisible(self.h) != 0 } {
-                    self.controls()
+                    self.position()
                 }
             }
             Reply::Scanned(_, _) => {
@@ -581,8 +581,12 @@ impl Ui {
             }
             Expand(i) => {
                 let id = self.apps[i].id.clone();
-                if !self.expanded.remove(&id) {
+                let opening = !self.expanded.remove(&id);
+                if opening {
                     self.expanded.insert(id);
+                }
+                self.position();
+                if opening {
                     if let Some(hit) = self.hits.iter().find(|h| h.action == Expand(i)) {
                         let below =
                             self.height - 192 - (hit.rect.bottom as f32 / self.scale) as i32;

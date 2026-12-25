@@ -6,7 +6,7 @@ use windows_sys::Win32::Graphics::GdiPlus as gp;
 
 unsafe fn capture(ui: &mut ui::Ui, name: &str) -> io::Result<()> {
     let dc = GetDC(null_mut());
-    let mut canvas = draw::Canvas::new(dc, 440, 540, 1.);
+    let mut canvas = draw::Canvas::new(dc, 440, ui.height, 1.);
     ReleaseDC(null_mut(), dc);
     ui.paint(&mut canvas);
     let mut count = 0;
@@ -61,7 +61,9 @@ pub unsafe fn run(ui: &mut ui::Ui) -> io::Result<()> {
     ui.all = all;
     ui.scan = Some(scan);
     ui.sort();
+    ui.height = ui.main_height();
     capture(ui, "settings.png")?;
+    ui.height = 540;
     ui.page = ui::Page::Installed;
     loop {
         capture(ui, &format!("apps-{:03}.png", ui.scroll))?;
