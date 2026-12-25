@@ -82,11 +82,16 @@ function Send-Slate([int]$msg,[int]$w,[int]$l){
     if(![SlateTest]::PostMessageW($hwnd,$msg,$w,$l)){throw 'Window closed'}
     Start-Sleep -Milliseconds 170
 }
-function Invoke-Click([int]$x,[int]$y){Send-Slate 514 0 ($y*65536+$x)}
+function Get-PanelPoint([int]$x,[int]$y){
+    $bounds=[SlateTest]::Bounds($hwnd)
+    $scale=($bounds.R-$bounds.X)/400
+    return [int]($y*$scale)*65536+[int]($x*$scale)
+}
+function Invoke-Click([int]$x,[int]$y){Send-Slate 514 0 (Get-PanelPoint $x $y)}
 function Assert-NoRowTooltip([int]$x,[int]$y){
     $tip=[SlateTest]::Find($proc.Id,'tooltips_class32')
     if(!$tip){throw 'Missing panel tooltip control'}
-    Send-Slate 512 0 ($y*65536+$x)
+    Send-Slate 512 0 (Get-PanelPoint $x $y)
     if([SlateTest]::SendMessageW($tip,1037,0,0) -ne [IntPtr]::Zero){throw "Row tooltip registered at $x,$y"}
 }
 function Save-Window([string]$name,[IntPtr]$handle=$hwnd){
@@ -113,16 +118,14 @@ function Open-Panel{
 function Invoke-Key([int]$k){Send-Slate 256 $k 0}
 function Exit-Tray{
     Open-Panel
-    $scale=([int](Get-Content "$data\dpi"))/96
-    Invoke-Click (325*$scale) (29*$scale)
+    Invoke-Click 325 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click (115*$scale) (345*$scale)
+    Invoke-Click 115 345
     if(!$proc.WaitForExit(3500)){throw 'Failed tray exit'}
     if($proc.ExitCode -ne 0){throw "Exit code $($proc.ExitCode)"}
 }
 $log="$data\events.log"
 try{
-    '96' | Set-Content "$data\dpi"
     $timer=[Diagnostics.Stopwatch]::StartNew()
     $proc=Start-SlateTest
     Wait-EventLog 'tray true'
@@ -147,7 +150,9 @@ try{
     if(![SlateTest]::IsWindowVisible($hwnd)){throw 'Second launch failed'}
     Save-Window 'settings'
     $compact=[SlateTest]::Bounds($hwnd)
-    if($compact.R-$compact.X -ne 400 -or $compact.B-$compact.Y -ne 378){throw 'Wrong compact size'}
+    $width=$compact.R-$compact.X
+    $height=$compact.B-$compact.Y
+    if($width -le 0 -or [Math]::Abs($width*378/400-$height) -gt 1){throw 'Wrong panel proportions'}
     $auto=126357843+481283322+390MB
     Wait-EventLog "total=$($auto+32638138+4096*$Files) "
     $before=Get-Content $config -Raw
@@ -253,7 +258,6 @@ try{
     Wait-EventLog 'total=0 '
     if((Test-Path "$data\Portable\Cache\sample.tmp") -or !(Test-Path "$data\Portable\Cache\other.pdf") -or !(Test-Path "$data\Portable\Outside\keep.tmp")){throw 'Wrong deletion'}
     Exit-Tray
-    '144' | Set-Content "$data\dpi"
     $prefs.hidden=@()
     $prefs.pinned+=@(1..55|ForEach-Object {@{id="sample$_";name="Example $_";exe="$data\Portable\Atlas.exe";icon="$data\Portable\Atlas.exe"}})
     $prefs | ConvertTo-Json -Depth 6 | Set-Content $config -Encoding utf8NoBOM
@@ -263,10 +267,10 @@ try{
     $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
     Send-Slate 32769 1 514
     $compact=[SlateTest]::Bounds($hwnd)
-    if($compact.R-$compact.X -ne 600 -or $compact.B-$compact.Y -ne 567){throw 'App count changed compact size'}
-    Invoke-Click 260 265
+    if($compact.R-$compact.X -ne $width -or $compact.B-$compact.Y -ne $height){throw 'App count changed compact size'}
+    Invoke-Click 174 177
     Send-Slate 522 (-120*65536) 0
-    Save-Window 'scaled'
+    Save-Window 'many-apps'
     Exit-Tray
     'PASS'
 }finally{

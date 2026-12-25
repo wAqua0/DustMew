@@ -243,17 +243,10 @@ impl Ui {
             let (mut dx, mut dy) = (96, 96);
             GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
             let r = m.monitorInfo.rcWork;
-            let raw = if self.path.fixture {
-                fs::read_to_string(self.path.home.join("dpi"))
-                    .ok()
-                    .and_then(|s| s.trim().parse::<u32>().ok())
-                    .unwrap_or(dx)
-            } else {
-                dx
-            };
-            let gap = px(12, raw as f32 / 96.);
+            let dpi_scale = dx as f32 / 96.;
+            let gap = px(12, dpi_scale);
             let space = r.bottom - r.top - 2 * gap;
-            self.scale = (raw as f32 / 96.)
+            self.scale = dpi_scale
                 .min((r.right - r.left - 2 * gap) as f32 / view::WIDTH as f32)
                 .min(space as f32 / view::HEIGHT as f32);
             let w = px(view::WIDTH, self.scale);
