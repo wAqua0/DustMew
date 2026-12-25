@@ -9,6 +9,8 @@ use Page::*;
 pub enum Page {
     Main,
     Settings,
+    DriverPage,
+    LogPage,
     Apps,
     Add,
     Installed,
@@ -26,7 +28,14 @@ pub enum Action {
     OpenSettings,
     Rescan,
     Driver,
+    CheckDriver,
+    ToggleDriver,
     Logs,
+    LogAlerts,
+    LogReview,
+    LogArchives,
+    LogAdd,
+    LogForget,
     ToggleHangs,
     LastResult,
     Quit,
@@ -431,7 +440,6 @@ impl Ui {
                 Confirm if self.custom_selected() => {
                     configure(2, 54, 118, 292, 108, &self.summary(), "")
                 }
-                ResultPage => configure(2, 30, 87, 340, h - 182, &self.result, ""),
                 _ => (),
             }
         }
@@ -512,7 +520,7 @@ impl Ui {
                 self.hidden_before = false;
                 self.hide()
             }
-            Palette | ResultPage => self.go(Settings),
+            DriverPage | LogPage | Palette | ResultPage => self.go(Settings),
             Preview | Suggest => self.go(Setup),
             Installed => self.go(Add),
             Add | Setup => {
@@ -561,8 +569,11 @@ impl Ui {
                 self.go(Main);
                 self.refresh();
             }
-            Driver => self.driver_menu(),
-            Logs => self.log_menu(),
+            Driver => self.go(DriverPage),
+            CheckDriver => self.start_driver(false),
+            ToggleDriver => self.toggle_driver(),
+            Logs => self.go(LogPage),
+            LogAlerts | LogReview | LogArchives | LogAdd | LogForget => self.log_action(act),
             ToggleHangs => {
                 self.pref.watch_hangs = !self.pref.watch_hangs;
                 self.schedule_hangs();
@@ -779,7 +790,7 @@ impl Ui {
                 }
             }
         }
-        if self.motion && matches!(act, Category(_) | Switch(_) | ToggleHangs | Sub) {
+        if self.motion && matches!(act, Category(_) | Switch(_) | ToggleHangs | LogAlerts | Sub) {
             self.transition = Some((act, Instant::now()));
         }
         self.redraw()

@@ -163,6 +163,18 @@ try{
     if(!(Test-Path "$data\Local\Temp\recent.tmp")){throw 'Default action did not cancel'}
     Invoke-Click 324 29
     Save-Window 'options'
+    Invoke-Click 118 168
+    Save-Window 'driver'
+    if([SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32770'))){throw 'Unexpected driver dialog'}
+    Invoke-Click 369 29
+    Start-Sleep -Milliseconds 180
+    Invoke-Click 118 208
+    Save-Window 'logs'
+    Invoke-Click 351 89
+    if(!(Get-Content $config -Raw | ConvertFrom-Json).log_alerts){throw 'Missing log switch'}
+    Invoke-Click 351 89
+    Invoke-Click 369 29
+    Start-Sleep -Milliseconds 180
     Invoke-Click 100 292
     Save-Window 'icons'
     Open-Panel

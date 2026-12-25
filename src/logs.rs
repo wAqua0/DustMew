@@ -428,37 +428,13 @@ impl ui::Ui {
         }
     }
 
-    pub fn log_menu(&mut self) {
-        let toggle = if self.pref.log_alerts {
-            "Отключить оповещения"
-        } else {
-            "Сообщать о новых журналах"
-        };
-        let mut items = vec![
-            (1, toggle.into(), true),
-            (3, "Просмотр и удаление по приложениям…".into(), true),
-            (
-                4,
-                format!(
-                    "Автоочистка архивов старше 30 дней…\t{}",
-                    self.pref.archives.len()
-                ),
-                true,
-            ),
-            (2, "Добавить папку Log или Logs…".into(), true),
-        ];
-        for (i, dir) in self.pref.log_folders.iter().enumerate() {
-            items.push((
-                10 + i,
-                format!("Забыть папку {}", dir.display()).replace('&', "&&"),
-                true,
-            ));
-        }
-        match tray::popup(self.h, items) {
-            1 => self.pref.log_alerts = !self.pref.log_alerts,
-            3 => return self.review_logs(),
-            4 => return self.archive_menu(),
-            2 => {
+    pub fn log_action(&mut self, action: ui::Action) {
+        use ui::Action::*;
+        match action {
+            LogAlerts => self.pref.log_alerts = !self.pref.log_alerts,
+            LogReview => return self.review_logs(),
+            LogArchives => return self.archive_menu(),
+            LogAdd => {
                 let Some(dir) = (unsafe { discovery::pick(self.h, "") }) else {
                     return;
                 };
@@ -468,8 +444,19 @@ impl ui::Ui {
                 }
                 self.pref.log_folders.insert(dir);
             }
-            n if n >= 10 => {
-                if let Some(dir) = self.pref.log_folders.iter().nth(n - 10).cloned() {
+            LogForget => {
+                let items = self
+                    .pref
+                    .log_folders
+                    .iter()
+                    .enumerate()
+                    .map(|(i, dir)| (i + 1, dir.display().to_string().replace('&', "&&"), true))
+                    .collect();
+                let n = tray::popup(self.h, items);
+                if n == 0 {
+                    return;
+                }
+                if let Some(dir) = self.pref.log_folders.iter().nth(n - 1).cloned() {
                     self.pref.log_folders.remove(&dir);
                     self.pref.archives.remove(&dir);
                     self.schedule_archives();

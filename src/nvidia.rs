@@ -11,7 +11,7 @@ use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 #[derive(Default)]
 pub struct Driver {
     pub job: Option<std::thread::JoinHandle<String>>,
-    status: String,
+    pub status: String,
 }
 
 fn version(text: &str) -> Option<[u16; 4]> {
@@ -142,38 +142,30 @@ fn run(install: bool, online: bool) -> Result<String> {
 }
 
 impl ui::Ui {
-    pub fn driver_menu(&mut self) {
-        let idle = self.driver.job.is_none() && !self.path.fixture;
-        let mode = if self.pref.nvidia {
-            "Отключить автоустановку"
-        } else {
-            "Включить автоустановку…"
-        };
-        let mut items = vec![
-            (1, "Проверить через Windows Update".into(), idle),
-            (2, mode.into(), idle),
-        ];
-        if !self.driver.status.is_empty() {
-            items.insert(0, (3, self.driver.status.clone(), false));
+    pub fn toggle_driver(&mut self) {
+        if self.driver.job.is_some() || self.path.fixture {
+            return;
         }
-        match tray::popup(self.h, items) {
-            1 => self.start_driver(false),
-            2 => {
-                if !self.pref.nvidia && !self.confirm_action("Устанавливать рекомендуемые драйверы дисплея NVIDIA через Центр обновления Windows при запуске и раз в сутки? Экран может погаснуть. Нужны права администратора. Автоперезагрузки нет.") {return;}
-                self.pref.nvidia = !self.pref.nvidia;
-                self.save();
-                if self.pref.nvidia {
-                    self.start_driver(true);
-                } else {
-                    unsafe {
-                        KillTimer(self.h, 6);
-                    }
-                }
+        let mut next = self.pref.clone();
+        next.nvidia = !next.nvidia;
+        if next.save(&self.path).is_err() {
+            self.warn("Не удалось сохранить настройки.");
+            return;
+        }
+        self.pref = next;
+        if self.pref.nvidia {
+            self.start_driver(true);
+        } else {
+            unsafe {
+                KillTimer(self.h, 6);
             }
-            _ => (),
         }
     }
-    fn start_driver(&mut self, install: bool) {
+
+    pub fn start_driver(&mut self, install: bool) {
+        if self.driver.job.is_some() || self.path.fixture {
+            return;
+        }
         self.driver.status = "Проверка NVIDIA…".into();
         self.driver.job = Some(std::thread::spawn(move || {
             run(install, true)
@@ -208,6 +200,7 @@ impl ui::Ui {
             self.tray_update(Some(&message));
         }
         self.driver.status = message;
+        self.redraw();
         unsafe {
             KillTimer(self.h, 6);
             if self.pref.nvidia {

@@ -318,6 +318,136 @@ impl Ui {
         c.label("Выйти из Slate", 23, 325, 260, 40, 16, SOFT);
     }
 
+    fn driver_view(&mut self, c: &mut Canvas) {
+        let idle = self.driver.job.is_none();
+        c.label("Windows Update", 22, 72, 218, 36, 17, WHITE);
+        if idle {
+            self.button(c, CheckDriver, 248, 72, 132, "Проверить", false);
+        }
+        let status = if self.driver.status.is_empty() {
+            "Разовая проверка без установки"
+        } else {
+            &self.driver.status
+        };
+        for (i, line) in status
+            .split_once(" • ")
+            .map_or([status, ""], |(a, b)| [a, b])
+            .iter()
+            .enumerate()
+        {
+            c.label(line, 22, 110 + i as i32 * 21, 356, 21, 14, LILAC);
+        }
+        c.line(22, 157, 378, 157, 1., 0x38383c);
+        c.label("Автоустановка", 22, 169, 208, 32, 17, WHITE);
+        c.text(
+            if self.pref.nvidia {
+                "Включена"
+            } else {
+                "Выключена"
+            },
+            234,
+            169,
+            144,
+            32,
+            14,
+            600,
+            SOFT,
+            DT_RIGHT,
+        );
+        for (i, line) in [
+            "Рекомендуемые драйверы устанавливаются",
+            "сразу после включения, при запуске и раз в сутки.",
+            "Нужны права администратора. Экран может",
+            "погаснуть. Компьютер не перезагрузится.",
+        ]
+        .iter()
+        .enumerate()
+        {
+            c.text(line, 22, 207 + i as i32 * 22, 356, 22, 14, 400, SOFT, 0);
+        }
+        if idle {
+            let label = if self.pref.nvidia {
+                "Отключить автоустановку"
+            } else {
+                "Включить автоустановку"
+            };
+            self.button(c, ToggleDriver, 20, 318, 360, label, false);
+        } else {
+            c.text(
+                "Дождитесь завершения операции",
+                20,
+                318,
+                360,
+                35,
+                15,
+                600,
+                MUTED,
+                DT_CENTER,
+            );
+        }
+    }
+
+    fn logs_view(&mut self, c: &mut Canvas) {
+        for (i, (a, name)) in [
+            (LogAlerts, "Сообщать о новых журналах"),
+            (LogReview, "Просмотр и удаление"),
+            (LogArchives, "Автоочистка архивов"),
+            (LogAdd, "Добавить папку"),
+            (LogForget, "Забыть папку"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if a == LogForget && self.pref.log_folders.is_empty() {
+                continue;
+            }
+            let y = 68 + 43 * i as i32;
+            self.hit(c, a, 14, y, 372, 42, "");
+            c.label(name, 23, y, 283, 42, 16, WHITE);
+            if a == LogAlerts {
+                c.switch(330, y + 9, self.pref.log_alerts, self.phase(a));
+            } else {
+                if a == LogArchives {
+                    c.text(
+                        &format!("Папок: {}", self.pref.archives.len()),
+                        257,
+                        y,
+                        92,
+                        42,
+                        14,
+                        600,
+                        SOFT,
+                        DT_RIGHT,
+                    );
+                }
+                c.line(366, y + 16, 371, y + 21, 1.7, LILAC);
+                c.line(371, y + 21, 366, y + 26, 1.7, LILAC);
+            }
+        }
+        c.text(
+            "Автоочистка удаляет только архивы старше",
+            22,
+            304,
+            356,
+            22,
+            14,
+            400,
+            MUTED,
+            0,
+        );
+        c.text(
+            "30 дней в выбранных папках.",
+            22,
+            326,
+            356,
+            22,
+            14,
+            400,
+            MUTED,
+            0,
+        );
+    }
+
     fn apps_view(&mut self, c: &mut Canvas) {
         self.hit(
             c,
@@ -490,9 +620,6 @@ impl Ui {
                 MUTED,
             );
         }
-        self.hit(c, Close, 325, 46 + inset, 34, 34, "");
-        c.line(336, 57 + inset, 348, 69 + inset, 1.8, SOFT);
-        c.line(348, 57 + inset, 336, 69 + inset, 1.8, SOFT);
         c.label("К очистке", 46, 241 - inset, 130, 39, 17, WHITE);
         c.text(
             &size(self.total().0),
@@ -506,9 +633,10 @@ impl Ui {
             DT_RIGHT,
         );
         let y = 295 - inset;
-        self.button(c, Back, 43, y, 137, "Отмена", false);
+        self.hit(c, Back, 43, y, 137, 35, "");
+        c.text("Отмена", 43, y, 137, 35, 15, 600, WHITE, DT_CENTER);
         let hot = self.hover == Some(Delete) || self.focus == Some(Delete);
-        let ink = if hot { 0x260d12 } else { 0xffa5aa };
+        let ink = 0x260d12;
         self.hit(c, Delete, 188, y, 169, 35, "");
         c.fill(
             190,
@@ -516,7 +644,7 @@ impl Ui {
             165,
             31,
             15,
-            if hot { 0xff7c84 } else { 0x48262e },
+            if hot { 0xffbabe } else { 0xff929b },
         );
         c.trash(207, y + 9, ink, hot);
         c.text("Удалить файлы", 230, y, 121, 35, 15, 600, ink, 0);
@@ -536,6 +664,8 @@ impl Ui {
         }
         let title = match self.page {
             Settings => "Настройки",
+            DriverPage => "Драйвер NVIDIA",
+            LogPage => "Журналы приложений",
             Apps => "Кэш приложений",
             Add => "Добавить приложение",
             Installed => "Из установленных",
@@ -553,6 +683,8 @@ impl Ui {
         c.line(22, 58, 378, 58, 1., 0x48484c);
         match self.page {
             Settings => self.settings_view(c),
+            DriverPage => self.driver_view(c),
+            LogPage => self.logs_view(c),
             Apps => self.apps_view(c),
             Add => {
                 for (i, (ext, s)) in [
@@ -567,12 +699,28 @@ impl Ui {
                 }
             }
             Palette => {
+                c.text(
+                    "Выберите значок, чтобы заменить его файлом ICO.",
+                    22,
+                    70,
+                    356,
+                    30,
+                    14,
+                    400,
+                    SOFT,
+                    0,
+                );
                 for (i, s) in ["Чисто", "Есть файлы"].iter().enumerate() {
-                    let y = 77 + 54 * i as i32;
-                    c.icon(self.tray[i], 24, y + 3, 28);
-                    c.label(s, 65, y, 109, 34, 16, WHITE);
-                    self.button(c, Change(i), 177, y, 98, "Выбрать…", false);
-                    self.button(c, Reset(i), 277, y, 101, "Сбросить", false);
+                    let y = 113 + 56 * i as i32;
+                    let custom = self.path.dir.join(format!("{i}.ico")).is_file();
+                    self.hit(c, Change(i), 15, y, if custom { 247 } else { 370 }, 48, "");
+                    c.icon(self.tray[i], 24, y + 9, 30);
+                    c.label(s, 66, y, 160, 48, 16, WHITE);
+                    if custom {
+                        self.button(c, Reset(i), 267, y + 6, 113, "Сбросить", false);
+                    } else {
+                        c.text("Выбрать…", 264, y, 110, 48, 15, 600, LILAC, DT_RIGHT);
+                    }
                 }
             }
             Installed => {
@@ -782,8 +930,18 @@ impl Ui {
                 self.button(c, Back, 22, h - 54, 356, "Вернуться к настройке", false)
             }
             ResultPage => {
-                c.fill(22, 79, 356, h - 165, 6, FIELD);
-                self.button(c, Back, 22, h - 60, 356, "Закрыть", true)
+                let mut lines = self.result.lines();
+                c.label(lines.next().unwrap_or_default(), 22, 68, 356, 34, 19, LILAC);
+                for (i, line) in lines.by_ref().take(3).enumerate() {
+                    let y = 108 + i as i32 * 30;
+                    let (label, value) = line.split_once(": ").unwrap_or((line, ""));
+                    let column = if i == 1 { 264 } else { 183 };
+                    c.label(label, 22, y, column - 28, 30, 15, SOFT);
+                    c.text(value, column, y, 378 - column, 30, 15, 600, WHITE, DT_RIGHT);
+                }
+                for (i, reason) in lines.enumerate() {
+                    c.text(reason, 22, 203 + i as i32 * 22, 356, 22, 14, 400, MUTED, 0);
+                }
             }
             _ => (),
         }
