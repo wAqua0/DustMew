@@ -358,7 +358,7 @@ impl Ui {
         let selected = scan.cleanup_ids(&self.pref);
         let progress = self.progress.clone();
         self.start("Очистка", move |p, stop| {
-            Reply::Cleaned(cleaner::clean(&p, scan, &selected, &stop, &progress).text())
+            Reply::Cleaned(cleaner::clean(&p, scan, &selected, &stop, &progress).report(&p))
         })
     }
     pub fn go(&mut self, page: Page) {

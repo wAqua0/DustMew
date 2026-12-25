@@ -1021,15 +1021,12 @@ impl Ui {
             ResultPage => {
                 let mut lines = self.result.lines();
                 c.label(lines.next().unwrap_or_default(), 22, 68, 356, 34, 19, LILAC);
-                for (i, line) in lines.by_ref().take(3).enumerate() {
+                for (i, line) in lines.enumerate() {
                     let y = 108 + i as i32 * 30;
                     let (label, value) = line.split_once(": ").unwrap_or((line, ""));
                     let column = if i == 1 { 264 } else { 183 };
                     c.label(label, 22, y, column - 28, 30, 15, SOFT);
                     c.text(value, column, y, 378 - column, 30, 15, 600, WHITE, DT_RIGHT);
-                }
-                for (i, reason) in lines.enumerate() {
-                    c.text(reason, 22, 203 + i as i32 * 22, 356, 22, 14, 400, MUTED, 0);
                 }
             }
             _ => (),

@@ -48,10 +48,35 @@ pub fn plain(p: &Path, dir: bool) -> bool {
     }
     true
 }
-pub fn open(p: &Path, dir: bool, deleting: bool) -> io::Result<(File, Stamp)> {
+#[derive(Clone, Copy, PartialEq)]
+pub enum Access {
+    Directory,
+    Metadata,
+    Probe,
+    Delete,
+}
+
+pub fn skip_reason(error: io::Error) -> &'static str {
+    match error.raw_os_error().map(|code| code as u32) {
+        Some(ERROR_SHARING_VIOLATION) => "файл используется другой программой (Windows 32)",
+        Some(ERROR_LOCK_VIOLATION) => "часть файла заблокирована (Windows 33)",
+        Some(ERROR_USER_MAPPED_FILE) => "файл используется в памяти (Windows 1224)",
+        Some(ERROR_ACCESS_DENIED) => "нет прав на удаление (Windows 5)",
+        Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_DELETE_PENDING) => {
+            "файл уже удалён или перемещён"
+        }
+        _ if error.kind() == io::ErrorKind::InvalidInput => "ссылка или изменённый путь",
+        _ => "ошибка доступа к файлу",
+    }
+}
+
+pub fn open(p: &Path, access: Access) -> io::Result<(File, Stamp)> {
+    let dir = access == Access::Directory;
+    let deleting = access == Access::Delete;
     let bad = || io::Error::from(io::ErrorKind::InvalidInput);
     let f = fs::OpenOptions::new()
-        .access_mode(if deleting {
+        // Probe the same permission without denying sharing or setting a delete disposition.
+        .access_mode(if deleting || access == Access::Probe {
             DELETE | FILE_READ_ATTRIBUTES
         } else {
             FILE_READ_ATTRIBUTES
@@ -110,13 +135,18 @@ pub fn identity(p: &Path, dir: bool) -> Option<Id> {
     if !plain(p, dir) {
         return None;
     }
-    open(p, dir, false).ok().map(|(_, s)| s.id)
+    let access = if dir {
+        Access::Directory
+    } else {
+        Access::Metadata
+    };
+    open(p, access).ok().map(|(_, s)| s.id)
 }
 #[derive(Clone, Default)]
 pub struct Stat {
     pub bytes: u64,
     pub count: u64,
-    pub skipped: u64,
+    pub skipped: BTreeMap<&'static str, u64>,
     pub status: String,
 }
 pub struct Scan {
@@ -250,7 +280,12 @@ pub fn run(
                         && path.to_str().is_some()
                         && !m.permissions().readonly()
                     {
-                        match open(&path, false, false) {
+                        let access = if p.inspect || preview.is_some() {
+                            Access::Metadata
+                        } else {
+                            Access::Probe
+                        };
+                        match open(&path, access) {
                             Ok((_, stamp)) if seen.insert(stamp.id) => {
                                 s.count += 1;
                                 s.bytes += stamp.size;
@@ -274,8 +309,10 @@ pub fn run(
                             Err(e) => {
                                 reason = "занят, ссылка или нет доступа";
                                 if e.kind() != io::ErrorKind::InvalidInput {
-                                    s.status = "Не полностью".into();
-                                    s.skipped += 1
+                                    if access == Access::Metadata {
+                                        s.status = "Не полностью".into();
+                                    }
+                                    *s.skipped.entry(skip_reason(e)).or_default() += 1;
                                 }
                             }
                         }

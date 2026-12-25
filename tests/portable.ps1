@@ -125,6 +125,7 @@ function Exit-Tray{
     if($proc.ExitCode -ne 0){throw "Exit code $($proc.ExitCode)"}
 }
 $log="$data\events.log"
+$lockedFile=$null
 try{
     $timer=[Diagnostics.Stopwatch]::StartNew()
     $proc=Start-SlateTest
@@ -243,6 +244,8 @@ try{
     $prefs.confirm=$false
     $prefs | ConvertTo-Json -Depth 6 | Set-Content $config -Encoding utf8NoBOM
     Rename-Item $log 'first.log'
+    Add-FixtureFile 'Portable\Cache\locked.tmp' 4096
+    $lockedFile=[IO.File]::Open("$data\Portable\Cache\locked.tmp",'Open','Read','None')
     $proc=Start-SlateTest
     Wait-EventLog 'total=20480'
     $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
@@ -258,8 +261,19 @@ try{
     Start-Sleep -Milliseconds 180
     Invoke-Click 271 312
     Wait-EventLog 'total=0 '
+    $report=Get-Content "$data\Local\Slate\cleanup.log" -Encoding utf8 -Raw
+    if($report -notmatch 'Пропущено: 1' -or $report -notmatch 'Windows 32' -or $report -match 'locked.tmp'){throw 'Invalid skip diagnostics'}
+    if(Select-String -LiteralPath $log -Pattern 'Пропущено|Windows 32' -Quiet){throw 'Skip details leaked into cleanup summary'}
+    if(!(Test-Path "$data\Portable\Cache\locked.tmp")){throw 'Locked sample removed'}
+    Open-Panel
+    Invoke-Click 324 29
+    Start-Sleep -Milliseconds 180
+    Invoke-Click 118 126
+    Save-Window 'cleanup-result'
     if((Test-Path "$data\Portable\Cache\sample.tmp") -or !(Test-Path "$data\Portable\Cache\other.pdf") -or !(Test-Path "$data\Portable\Outside\keep.tmp")){throw 'Wrong deletion'}
     Exit-Tray
+    $lockedFile.Dispose()
+    $lockedFile=$null
     $prefs.hidden=@()
     $prefs.pinned+=@(1..55|ForEach-Object {@{id="sample$_";name="Example $_";exe="$data\Portable\Atlas.exe";icon="$data\Portable\Atlas.exe"}})
     $prefs | ConvertTo-Json -Depth 6 | Set-Content $config -Encoding utf8NoBOM
@@ -276,6 +290,7 @@ try{
     Exit-Tray
     'PASS'
 }finally{
+    if($lockedFile){$lockedFile.Dispose()}
     if($proc -and !$proc.HasExited){
         $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
         if($hwnd){[void][SlateTest]::PostMessageW($hwnd,31,0,0);Start-Sleep -Milliseconds 100;[void][SlateTest]::PostMessageW($hwnd,2,0,0)}

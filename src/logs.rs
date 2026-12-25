@@ -81,7 +81,7 @@ fn files(dir: &Path) -> Vec<LogFile> {
             if !log_name(&leaf(&path)) || !scanner::plain(&path, false) {
                 return None;
             }
-            let (_, stamp) = scanner::open(&path, false, false).ok()?;
+            let (_, stamp) = scanner::open(&path, scanner::Access::Metadata).ok()?;
             Some(LogFile { path, stamp })
         })
         .collect()
@@ -102,8 +102,8 @@ fn remove_checked(
     {
         return Err("Папка или путь изменились.");
     }
-    let (handle, stamp) =
-        scanner::open(&file.path, false, true).map_err(|_| "Файл занят или недоступен.")?;
+    let (handle, stamp) = scanner::open(&file.path, scanner::Access::Delete)
+        .map_err(|_| "Файл занят или недоступен.")?;
     if stamp != file.stamp || identity(dir, true) != Some(folder) {
         return Err("Журнал изменился.");
     }

@@ -1,7 +1,7 @@
 use super::*;
-use scanner::{identity, open, plain, Entry, Scan};
+use scanner::{identity, open, plain, skip_reason, Access, Entry, Scan};
 use std::io::{BufRead, BufReader};
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
 use windows_sys::Win32::{Storage::FileSystem::*, System::Diagnostics::ToolHelp::*};
 fn running(names: &[String]) -> bool {
     unsafe {
@@ -42,7 +42,7 @@ fn remove(p: &Paths, r: &Rule, e: &Entry) -> Result<(), &'static str> {
     {
         return Err(bad);
     }
-    let (f, stamp) = open(&e.path, false, true).map_err(|_| "файл занят или недоступен")?;
+    let (f, stamp) = open(&e.path, Access::Delete).map_err(skip_reason)?;
     if stamp != e.stamp {
         return Err("файл изменён");
     }
@@ -62,7 +62,7 @@ pub fn mark_delete(f: File) -> Result<(), &'static str> {
         )
     } == 0
     {
-        return Err("отказ в удалении");
+        return Err(skip_reason(io::Error::last_os_error()));
     }
     drop(f);
     Ok(())
@@ -91,12 +91,20 @@ pub struct ResultInfo {
     pub count: u64,
     pub skipped: u64,
     pub bytes: u64,
-    pub reasons: BTreeMap<&'static str, u64>,
+    reasons: BTreeMap<(String, &'static str), u64>,
     pub delta: Option<i128>,
     pub stopped: bool,
 }
 impl ResultInfo {
-    pub fn text(&self) -> String {
+    fn skip(&mut self, category: &str, reason: &'static str, n: u64) {
+        self.skipped += n;
+        *self
+            .reasons
+            .entry((category.to_owned(), reason))
+            .or_default() += n;
+    }
+
+    fn text(&self) -> String {
         let d = self
             .delta
             .map(|v| {
@@ -107,8 +115,8 @@ impl ResultInfo {
                 )
             })
             .unwrap_or_else(|| "нет данных".into());
-        let mut s = format!(
-            "{}\r\nУдалено файлов: {} ({})\r\nИзменение свободного места: {}\r\nПропущено: {}",
+        format!(
+            "{}\r\nУдалено файлов: {} ({})\r\nИзменение свободного места: {}",
             if self.stopped {
                 "Очистка остановлена"
             } else {
@@ -116,13 +124,37 @@ impl ResultInfo {
             },
             self.count,
             size(self.bytes),
-            d,
-            self.skipped
-        );
-        for (why, n) in &self.reasons {
-            s += &format!("\r\n• {why}: {n}")
+            d
+        )
+    }
+
+    fn write_log(&self, p: &Paths, summary: &str) -> io::Result<()> {
+        let mut record = format!("[{}] {summary}\r\nПропущено: {}\r\n", now(), self.skipped);
+        for ((category, reason), n) in &self.reasons {
+            record += &format!("  {category} | {reason}: {n}\r\n");
         }
-        s
+        let mut log = File::options()
+            .append(true)
+            .create(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(p.dir.join("cleanup.log"))?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        if unsafe { GetFileInformationByHandle(log.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if info.nNumberOfLinks != 1 || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        log.write_all(record.as_bytes())
+    }
+
+    pub fn report(&self, p: &Paths) -> String {
+        let mut summary = self.text();
+        if self.write_log(p, &summary).is_err() {
+            summary.push_str("\r\nЖурнал не сохранён");
+        }
+        summary
     }
 }
 pub fn clean(
@@ -138,19 +170,15 @@ pub fn clean(
         return info;
     }
     let mut drives = BTreeSet::new();
-    let mut skipped = 0;
     for (r, s) in scan.rules.iter().zip(&scan.stats) {
         if selected.contains(&r.id) {
-            skipped += s.skipped;
+            for (&reason, &n) in &s.skipped {
+                info.skip(&r.kind, reason, n);
+            }
             for x in &r.roots {
                 drives.insert(x.ancestors().last().unwrap().to_owned());
             }
         }
-    }
-    if skipped > 0 {
-        info.skipped = skipped;
-        info.reasons
-            .insert("заняты или недоступны при проверке", skipped);
     }
     let before = free(&drives);
     let count = scan.selected(selected).1;
@@ -179,17 +207,13 @@ pub fn clean(
                 info.count += 1;
                 info.bytes += e.stamp.size
             }
-            Err(why) => {
-                info.skipped += 1;
-                *info.reasons.entry(why).or_default() += 1
-            }
+            Err(why) => info.skip(&r.kind, why, 1),
         }
         processed += 1;
         progress.store(processed * 100 / count.max(1), Ordering::Relaxed);
     }
     if processed < count {
-        info.skipped += count - processed;
-        info.reasons.insert("не обработаны", count - processed);
+        info.skip("общие", "не обработаны", count - processed);
     }
     info.delta = free(&drives).zip(before).map(|(a, b)| a - b);
     info

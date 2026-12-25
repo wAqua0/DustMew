@@ -83,11 +83,63 @@ fn custom_changes_and_overlap() {
     fs::write(&changed, b"changed").unwrap();
     let result = delete(p, s, &c.id);
     assert_eq!((result.count, result.skipped), (2, 2));
+    let summary = result.report(p);
+    assert_eq!(summary.lines().count(), 3);
+    assert!(!summary.contains("Пропущено"));
+    let log = fs::read_to_string(p.dir.join("cleanup.log")).unwrap();
+    assert!(log.contains("Пропущено: 2"));
+    assert!(log.contains("Windows 32"));
+    assert!(log.contains("файл изменён"));
     for x in [safe, locked, changed, new, outside, hard, link] {
         assert!(x.exists(), "{x:?}")
     }
     assert!(!nested.exists());
     assert!(c.root.exists());
+}
+#[test]
+fn locked_cache_is_not_offered_until_released() {
+    let t = Test::new();
+    let p = &t.0;
+    let busy = t.file(p.local.join("NVIDIA/DXCache/private.nvph"));
+    let free = t.file(p.local.join("NVIDIA/DXCache/free.nvph"));
+    let locked = File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&busy)
+        .unwrap();
+    let scan = || run(p, rules(p, &Prefs::default(), &[]), &NO, None).unwrap();
+    let s = scan();
+    let selected = BTreeSet::from(["system.shader".to_owned()]);
+    assert_eq!(s.selected(&selected), (4, 1));
+    assert!(s.stats.iter().all(|stat| stat.status.is_empty()));
+    let result = delete(p, s, "system.shader");
+    assert_eq!((result.count, result.skipped), (1, 1));
+    assert!(busy.exists() && !free.exists());
+    let summary = result.report(p);
+    assert!(summary.contains("Удалено файлов: 1"));
+    assert!(!summary.contains("Пропущено") && !summary.contains("Windows 32"));
+    let path = p.dir.join("cleanup.log");
+    let log = fs::read_to_string(&path).unwrap();
+    assert!(log.contains("Пропущено: 1") && log.contains("shader |") && log.contains("Windows 32"));
+    assert!(!log.contains("private.nvph") && !log.contains(&p.home.to_string_lossy()[..]));
+    assert_eq!(scan().selected(&selected), (0, 0));
+    drop(locked);
+    assert_eq!(scan().selected(&selected), (4, 1));
+    let result = delete(p, scan(), "system.shader");
+    assert_eq!((result.count, result.skipped), (1, 0));
+    result.report(p);
+    assert!(fs::read_to_string(path).unwrap().starts_with(&log));
+    assert!(!busy.exists());
+}
+
+#[test]
+fn cleanup_log_does_not_follow_hard_links() {
+    let t = Test::new();
+    let other = t.file("unrelated.txt");
+    fs::hard_link(&other, t.0.dir.join("cleanup.log")).unwrap();
+    let status = cleaner::ResultInfo::default().report(&t.0);
+    assert!(status.contains("Журнал не сохранён"));
+    assert_eq!(fs::read(&other).unwrap(), b"test");
 }
 #[test]
 fn custom_review_and_replacement() {
