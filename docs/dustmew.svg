@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="200" viewBox="0 0 880 200" role="img" aria-labelledby="name">
+  <title id="name">Dustmew</title>
+  <rect x="1" y="1" width="878" height="198" rx="32" fill="#19191f" stroke="#373644" stroke-width="2"/>
+  <defs>
+    <path id="glint" d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/>
+  </defs>
+  <g fill="#beb9ff">
+    <g transform="translate(165 18) scale(5)">
+      <path d="M1 19Q1 16 2.4 14L4.5 4.5 9.5 9.15Q14 7.8 18.5 9.15L23.5 4.5 25.6 14Q27 16 27 19A13 10.5 0 0 1 1 19"/>
+      <use href="#glint" transform="translate(26.5 5.5) scale(.53)"/>
+      <path d="M5.8 17Q8.5 20.7 11.2 17M16.8 17Q19.5 20.7 22.2 17" stroke="#241f3b" fill="none" stroke-width="2" stroke-linecap="round"/>
+      <path d="M10.9 21.8Q12.45 24.3 14 21.8Q15.55 24.3 17.1 21.8" stroke="#241f3b" fill="none" stroke-width="1.55" stroke-linecap="round"/>
+    </g>
+    <use href="#glint" transform="translate(94 119) scale(1.2)"/>
+    <use href="#glint" transform="translate(797 102) scale(1.4)"/>
+    <circle cx="69" cy="88" r="3"/>
+    <circle cx="760" cy="136" r="3"/>
+  </g>
+  <g fill="#ffc577">
+    <use href="#glint" transform="translate(126 66) scale(.83)"/>
+    <use href="#glint" transform="translate(765 73) scale(.85)"/>
+  </g>
+  <text x="332" y="134" fill="#faf9ff" font-family="Segoe UI,DejaVu Sans,sans-serif" font-weight="700" font-size="94" letter-spacing="-3" textLength="370" lengthAdjust="spacingAndGlyphs">Dustmew</text>
+</svg>
