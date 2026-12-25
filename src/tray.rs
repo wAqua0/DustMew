@@ -314,26 +314,10 @@ impl Ui {
             let gap = px(12, raw as f32 / 96.);
             let space = r.bottom - r.top - 2 * gap;
             self.scale = (raw as f32 / 96.)
-                .min((r.right - r.left - 2 * gap) as f32 / self.width() as f32)
-                .min(
-                    space as f32
-                        / if matches!(self.page, Main | Confirm) {
-                            view::MAIN_HEIGHT as f32
-                        } else {
-                            540.
-                        },
-                );
-            self.height = match self.page {
-                Main | Confirm => view::MAIN_HEIGHT,
-                Apps => self.apps_height().min((space as f32 / self.scale) as i32),
-                Palette => 196,
-                Add => 230,
-                Setup => 478,
-                ResultPage => 363,
-                _ => 540,
-            };
-            let w = px(self.width(), self.scale);
-            let h = px(self.height, self.scale);
+                .min((r.right - r.left - 2 * gap) as f32 / view::WIDTH as f32)
+                .min(space as f32 / view::HEIGHT as f32);
+            let w = px(view::WIDTH, self.scale);
+            let h = px(view::HEIGHT, self.scale);
             let panel = panel_rect(r, self.origin.x, w, h, gap);
             let old = self.editfont;
             self.editfont = draw::font(self.scale, 15, 400);

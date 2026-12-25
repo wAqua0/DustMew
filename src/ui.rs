@@ -98,7 +98,6 @@ pub struct Ui {
     pub registered: bool,
     pub restart: u32,
     pub scale: f32,
-    pub height: i32,
     pub origin: POINT,
     pub hidden_before: bool,
     pub hits: Vec<Hit>,
@@ -367,7 +366,7 @@ impl Ui {
                 ShowWindow(h, SW_HIDE);
             }
             SetFocus(self.h);
-            let h = self.height;
+            let h = view::HEIGHT;
             let configure = |idx: usize, x, y, w, height, value: &str, placeholder: &str| {
                 let edit = self.edits[idx];
                 let px = |v| draw::px(v, self.scale);
@@ -389,17 +388,17 @@ impl Ui {
             };
             match self.page {
                 Apps if self.apps.len() > 8 => {
-                    configure(0, 31, 102, 375, 23, &self.filter, "Найти приложение")
+                    configure(0, 31, 102, 335, 23, &self.filter, "Найти приложение")
                 }
                 Installed => {
-                    configure(0, 31, 77, 375, 23, "", "Найти приложение");
+                    configure(0, 31, 77, 335, 23, "", "Найти приложение");
                     SetFocus(self.edits[0]);
                 }
                 Setup => {
-                    configure(0, 67, 77, 342, 23, &self.draft.app.name, "Приложение");
-                    configure(1, 31, 261, 378, 23, &self.draft.name, "Кэш изображений");
+                    configure(0, 67, 70, 303, 23, &self.draft.app.name, "Приложение");
+                    configure(1, 121, 213, 249, 23, &self.draft.name, "Кэш изображений");
                     if !self.draft.root.as_os_str().is_empty() {
-                        configure(2, 31, 158, 378, 62, &self.draft.root.to_string_lossy(), "");
+                        configure(2, 31, 143, 338, 60, &self.draft.root.to_string_lossy(), "");
                     }
                 }
                 Preview => {
@@ -419,12 +418,12 @@ impl Ui {
                             }
                         }
                     }
-                    configure(2, 30, 106, 380, h - 221, &text, "");
+                    configure(2, 30, 106, 340, h - 221, &text, "");
                 }
                 Confirm if self.custom_selected() => {
                     configure(2, 54, 118, 292, 108, &self.summary(), "")
                 }
-                ResultPage => configure(2, 30, 87, 380, h - 182, &self.result, ""),
+                ResultPage => configure(2, 30, 87, 340, h - 182, &self.result, ""),
                 _ => (),
             }
         }
@@ -606,7 +605,8 @@ impl Ui {
                     .map(|h| h.rect.bottom);
                 if opening {
                     if let Some(hit) = self.hits.iter().find(|h| h.action == Expand(i)) {
-                        let below = self.height - 12 - (hit.rect.bottom as f32 / self.scale) as i32;
+                        let below =
+                            view::HEIGHT - 12 - (hit.rect.bottom as f32 / self.scale) as i32;
                         let children = self
                             .scan
                             .as_ref()

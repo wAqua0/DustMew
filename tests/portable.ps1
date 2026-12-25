@@ -182,10 +182,10 @@ try{
     Save-Window 'expanded'
     $expanded=[SlateTest]::Bounds($hwnd)
     if($expanded.B -ne $collapsed.B -or $expanded.X -ne $collapsed.X){throw 'Panel anchor moved'}
-    if($expanded.Y -ne $collapsed.Y-119){throw 'Three categories and setup row should fit'}
+    if($expanded.Y -ne $compact.Y -or $expanded.X -ne $compact.X -or $expanded.R -ne $compact.R -or $expanded.B -ne $compact.B){throw 'Category expansion resized the panel'}
     Assert-NoRowTooltip 174 192
     Invoke-Click 174 159
-    if(([SlateTest]::Bounds($hwnd)).Y -ne $collapsed.Y){throw 'Panel did not shrink'}
+    if(([SlateTest]::Bounds($hwnd)).Y -ne $collapsed.Y){throw 'Collapsing moved the panel'}
     Invoke-Click 88 83
     Invoke-Click 110 89
     Invoke-Click 98 131
@@ -194,17 +194,17 @@ try{
     Start-Sleep -Milliseconds 300
     Invoke-Click 92 126
     Save-Window 'setup-path'
-    Invoke-Click 99 431
+    Invoke-Click 99 341
     Start-Sleep -Milliseconds 300
     Save-Window 'preview'
-    Invoke-Click 208 501
+    Invoke-Click 208 341
     Save-Window 'reviewed'
-    Invoke-Click 320 431
+    Invoke-Click 310 341
     Start-Sleep -Milliseconds 550
     $prefs=Get-Content $config -Raw | ConvertFrom-Json
     if($prefs.pinned[0].name -ne 'Atlas'){throw 'Custom setup failed'}
     if(!(Test-Path "$data\Portable\Cache\sample.tmp")){throw 'Deleted on add'}
-    Invoke-Click 410 29
+    Invoke-Click 369 29
     Invoke-Click 371 29
     if([SlateTest]::IsWindowVisible($hwnd) -or $proc.HasExited){throw 'Hide failed'}
     Exit-Tray

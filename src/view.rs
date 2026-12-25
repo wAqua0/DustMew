@@ -1,15 +1,9 @@
 use super::*;
 use draw::*;
 use ui::{Action, Action::*, Hit, Page::*, Ui};
-pub const MAIN_HEIGHT: i32 = 378;
+pub const WIDTH: i32 = 400;
+pub const HEIGHT: i32 = 378;
 impl Ui {
-    pub fn width(&self) -> i32 {
-        if matches!(self.page, Main | Confirm) {
-            400
-        } else {
-            440
-        }
-    }
     fn hit(&mut self, c: &Canvas, a: Action, x: i32, y: i32, w: i32, h: i32, tip: &str) {
         self.hits.push(Hit {
             rect: c.rect(x, y, w, h),
@@ -101,7 +95,7 @@ impl Ui {
             stat.status.clone()
         };
         let (x, h, sz) = if system { (12, 35, 16) } else { (50, 30, 15) };
-        self.hit(c, Category(i), x, y, self.width() - 12 - x, h, "");
+        self.hit(c, Category(i), x, y, WIDTH - 12 - x, h, "");
         if system {
             c.system(i, y + 5);
             c.switch(330, y + 5, selected, self.phase(Category(i)));
@@ -114,14 +108,14 @@ impl Ui {
             &title,
             if system { 56 } else { 90 },
             y,
-            if system { 164 } else { 199 },
+            if system { 164 } else { 155 },
             h,
             sz,
             if system { WHITE } else { SOFT },
         );
         c.text(
             &value,
-            if system { 222 } else { 287 },
+            if system { 222 } else { 247 },
             y,
             if system { 94 } else { 111 },
             h,
@@ -161,11 +155,6 @@ impl Ui {
             }
         }
         rows
-    }
-    pub fn apps_height(&self) -> i32 {
-        // Keep the search field stationary while the user types.
-        let rows: i32 = self.app_rows("").iter().map(|(_, height)| height).sum();
-        (self.list_top() + rows + 16).max(168)
     }
     fn main_view(&mut self, c: &mut Canvas) {
         c.logo();
@@ -298,11 +287,11 @@ impl Ui {
         c.line(33, 79, 33, 87, 1.6, LILAC);
         c.label("Добавить приложение", 53, 69, 180, 28, 14, LILAC);
         if self.apps.len() > 8 {
-            self.hit(c, Edit(0), 21, 98, 398, 31, "");
-            c.fill(21, 98, 398, 31, 6, FIELD);
+            self.hit(c, Edit(0), 21, 98, 358, 31, "");
+            c.fill(21, 98, 358, 31, 6, FIELD);
         }
         let start = self.list_top();
-        let bottom = self.height - 12;
+        let bottom = HEIGHT - 12;
         let rows = self.app_rows(&self.filter);
         let count = rows.len() as i32;
         let available = bottom - start - 3;
@@ -342,13 +331,13 @@ impl Ui {
                             incomplete |= !s.status.is_empty();
                         }
                     }
-                    self.hit(c, act, 15, y, 408, hh, "");
+                    self.hit(c, act, 15, y, 368, hh, "");
                     self.ico(c, &a, 21, y + 4, 29);
                     c.label(
                         &a.name,
                         63,
                         y,
-                        if n == 0 { 196 } else { 235 },
+                        if n == 0 { 154 } else { 195 },
                         hh,
                         17,
                         WHITE,
@@ -362,9 +351,9 @@ impl Ui {
                     };
                     c.text(
                         &value,
-                        if n == 0 { 264 } else { 302 },
+                        if n == 0 { 264 } else { 262 },
                         y,
-                        if n == 0 { 134 } else { 96 },
+                        if n == 0 { 94 } else { 96 },
                         hh,
                         if n == 0 { 12 } else { 16 },
                         600,
@@ -372,8 +361,8 @@ impl Ui {
                         DT_RIGHT,
                     );
                     let d = if self.expanded.contains(&a.id) { -1 } else { 1 };
-                    c.line(407, y + 18 - d * 2, 412, y + 18 + d * 2, 1.5, SOFT);
-                    c.line(412, y + 18 + d * 2, 417, y + 18 - d * 2, 1.5, SOFT);
+                    c.line(367, y + 18 - d * 2, 372, y + 18 + d * 2, 1.5, SOFT);
+                    c.line(372, y + 18 + d * 2, 377, y + 18 - d * 2, 1.5, SOFT);
                 }
                 Category(i) => self.row(c, i, y, false),
                 Configure(_) => {
@@ -387,7 +376,7 @@ impl Ui {
         if self.limit > 0 {
             let th = (available * fit / count).max(14);
             c.fill(
-                430,
+                390,
                 start + (available - th) * self.scroll / self.limit,
                 3,
                 th,
@@ -488,10 +477,10 @@ impl Ui {
     }
 
     pub fn paint(&mut self, c: &mut Canvas) {
-        let h = self.height;
+        let h = HEIGHT;
         self.hits.clear();
-        c.fill(0, 0, self.width(), h, 0, 0x737378);
-        c.fill(1, 1, self.width() - 2, h - 2, 14, BG);
+        c.fill(0, 0, WIDTH, h, 0, 0x737378);
+        c.fill(1, 1, WIDTH - 2, h - 2, 14, BG);
         if matches!(self.page, Main | Confirm) {
             self.main_view(c);
             if self.page == Confirm {
@@ -510,11 +499,11 @@ impl Ui {
             Palette => "Значки в трее",
             _ => "",
         };
-        c.text(title, 22, 10, 371, 42, 23, 700, WHITE, 0);
-        self.hit(c, Back, 392, 13, 34, 34, "Назад");
-        c.line(402, 23, 416, 37, 1.8, WHITE);
-        c.line(416, 23, 402, 37, 1.8, WHITE);
-        c.line(22, 58, 418, 58, 1., 0x48484c);
+        c.text(title, 22, 10, 329, 42, 23, 700, WHITE, 0);
+        self.hit(c, Back, 352, 13, 34, 34, "Назад");
+        c.line(362, 23, 376, 37, 1.8, WHITE);
+        c.line(376, 23, 362, 37, 1.8, WHITE);
+        c.line(22, 58, 378, 58, 1., 0x48484c);
         match self.page {
             Apps => self.apps_view(c),
             Add => {
@@ -526,21 +515,21 @@ impl Ui {
                 .iter()
                 .enumerate()
                 {
-                    self.button(c, Pick(ext), 22, 76 + i as i32 * 46, 396, s, false)
+                    self.button(c, Pick(ext), 22, 76 + i as i32 * 46, 356, s, false)
                 }
             }
             Palette => {
                 for (i, s) in ["Чисто", "Есть файлы"].iter().enumerate() {
                     let y = 77 + 54 * i as i32;
                     c.icon(self.tray[i], 24, y + 3, 28);
-                    c.label(s, 65, y, 132, 34, 16, WHITE);
-                    self.button(c, Change(i), 205, y, 105, "Выбрать…", false);
-                    self.button(c, Reset(i), 315, y, 103, "Сбросить", false);
+                    c.label(s, 65, y, 109, 34, 16, WHITE);
+                    self.button(c, Change(i), 177, y, 98, "Выбрать…", false);
+                    self.button(c, Reset(i), 277, y, 101, "Сбросить", false);
                 }
             }
             Installed => {
-                self.hit(c, Edit(0), 22, 72, 396, 32, "");
-                c.fill(22, 72, 396, 32, 6, FIELD);
+                self.hit(c, Edit(0), 22, 72, 356, 32, "");
+                c.fill(22, 72, 356, 32, 6, FIELD);
                 let mut t = [0; 160];
                 unsafe {
                     GetWindowTextW(self.edits[0], t.as_mut_ptr(), 160);
@@ -564,16 +553,16 @@ impl Ui {
                 {
                     let y = 111 + j as i32 * 41;
                     let a = self.all[i].clone();
-                    self.hit(c, Choose(i), 16, y, 405, 41, "");
+                    self.hit(c, Choose(i), 16, y, 365, 41, "");
                     self.ico(c, &a, 24, y + 7, 27);
-                    c.label(&a.name, 62, y, 207, 41, 15, WHITE);
+                    c.label(&a.name, 62, y, 166, 41, 15, WHITE);
                     c.text(
                         if self.apps.iter().any(|b| b.id == a.id) {
                             "Категории"
                         } else {
                             "Настроить очистку…"
                         },
-                        264,
+                        224,
                         y,
                         150,
                         41,
@@ -585,7 +574,7 @@ impl Ui {
                 }
                 if self.limit > 0 {
                     c.fill(
-                        429,
+                        389,
                         111 + (h - 155) * self.scroll / self.limit,
                         3,
                         32,
@@ -595,43 +584,21 @@ impl Ui {
                 }
             }
             Setup => {
-                self.ico(c, &self.draft.app.clone(), 23, 71, 32);
-                for (i, x, y, w) in [(0, 60, 71, 358), (1, 22, 255, 396)] {
-                    self.hit(c, Edit(i), x, y, w, 33, "");
-                    c.fill(x, y, w, 33, 6, FIELD)
+                self.ico(c, &self.draft.app.clone(), 23, 67, 30);
+                for (i, x, y, w) in [(0, 60, 66, 318), (1, 113, 209, 265)] {
+                    self.hit(c, Edit(i), x, y, w, 31, "");
+                    c.fill(x, y, w, 31, 6, FIELD);
                 }
-                self.button(c, Find, 21, 113, 193, "Найти папки", false);
-                self.button(c, Browse, 222, 113, 197, "Добавить папку", false);
-                c.fill(22, 155, 396, 70, 6, FIELD);
+                self.button(c, Find, 20, 102, 175, "Найти папки", false);
+                self.button(c, Browse, 201, 102, 179, "Добавить папку", false);
+                c.fill(22, 143, 356, 59, 6, FIELD);
                 if self.draft.root.as_os_str().is_empty() {
-                    c.label("Папка не выбрана", 30, 156, 375, 66, 14, MUTED)
+                    c.label("Папка не выбрана", 30, 143, 337, 59, 14, MUTED)
                 }
-                c.label("Название", 23, 227, 380, 27, 14, SOFT);
-                self.hit(c, Sub, 18, 294, 400, 33, "");
-                c.check(24, 300, self.draft.recursive as u8, self.phase(Sub));
-                c.label("Включать подпапки", 58, 294, 345, 33, 16, WHITE);
-                c.text(
-                    "Незнакомое приложение может не восстановить",
-                    23,
-                    331,
-                    395,
-                    22,
-                    15,
-                    400,
-                    SOFT,
-                    0,
-                );
-                c.text(
-                    "файлы. Проверьте путь и содержимое папки.",
-                    23,
-                    352,
-                    395,
-                    22,
-                    15,
-                    400,
-                    SOFT,
-                    0,
-                );
+                c.label("Название", 23, 209, 88, 31, 14, SOFT);
+                self.hit(c, Sub, 18, 244, 360, 31, "");
+                c.check(24, 249, self.draft.recursive as u8, self.phase(Sub));
+                c.label("Включать подпапки", 58, 244, 307, 31, 16, WHITE);
                 if self.draft.reviewed {
                     c.label(
                         &format!(
@@ -640,32 +607,40 @@ impl Ui {
                             size(self.draft.stat.bytes)
                         ),
                         23,
-                        375,
-                        395,
-                        27,
+                        275,
+                        355,
+                        45,
                         15,
                         WHITE,
-                    )
+                    );
+                } else {
+                    c.label(
+                        "Приложение может не восстановить файлы.",
+                        23,
+                        277,
+                        355,
+                        21,
+                        14,
+                        SOFT,
+                    );
+                    c.label(
+                        "Проверьте путь и содержимое папки.",
+                        23,
+                        298,
+                        355,
+                        21,
+                        14,
+                        SOFT,
+                    );
                 }
                 if self.busy.is_empty() {
-                    self.button(c, Review, 21, h - 61, 218, "Посмотреть файлы", false);
+                    let width = if self.draft.reviewed { 193 } else { 358 };
+                    self.button(c, Review, 21, 326, width, "Посмотреть файлы", false);
                     if self.draft.reviewed {
-                        self.button(c, Save, 248, h - 61, 171, "Добавить", true)
-                    } else {
-                        c.text(
-                            "Добавить",
-                            248,
-                            h - 61,
-                            171,
-                            35,
-                            15,
-                            600,
-                            0x85858a,
-                            DT_CENTER,
-                        )
+                        self.button(c, Save, 222, 326, 157, "Добавить", true)
                     }
                 } else {
-                    self.button(c, Stop, 21, h - 61, 398, "Остановить", false)
+                    self.button(c, Stop, 21, 326, 358, "Остановить", false)
                 }
             }
             Preview => {
@@ -678,23 +653,23 @@ impl Ui {
                     ),
                     22,
                     64,
-                    395,
+                    355,
                     30,
                     16,
                     WHITE,
                 );
-                c.fill(22, 98, 396, h - 205, 6, FIELD);
+                c.fill(22, 98, 356, h - 205, 6, FIELD);
                 if self.draft.page > 0 {
                     self.button(c, Prev, 22, h - 101, 108, "Назад", false)
                 }
                 if self.draft.page + 1 < self.draft.pages.len() {
-                    self.button(c, Next, 308, h - 101, 110, "Далее", false)
+                    self.button(c, Next, 268, h - 101, 110, "Далее", false)
                 }
                 c.text(
                     &format!("Страница {}", self.draft.page + 1),
                     133,
                     h - 101,
-                    170,
+                    130,
                     35,
                     14,
                     400,
@@ -702,7 +677,7 @@ impl Ui {
                     DT_CENTER,
                 );
                 if self.draft.stat.status.is_empty() {
-                    self.button(c, Accept, 21, h - 55, 398, "Путь и файлы проверены", true)
+                    self.button(c, Accept, 21, h - 55, 358, "Путь и файлы проверены", true)
                 }
             }
             Suggest => {
@@ -714,7 +689,7 @@ impl Ui {
                     },
                     22,
                     68,
-                    400,
+                    358,
                     32,
                     15,
                     SOFT,
@@ -730,13 +705,13 @@ impl Ui {
                     let path = p.display().to_string();
                     let n = *n;
                     let y = 106 + 77 * j;
-                    self.hit(c, Use(i), 16, y, 407, 74, "");
+                    self.hit(c, Use(i), 16, y, 367, 74, "");
                     c.check(22, y + 7, 0, 1.);
                     c.label(
                         &format!("Папка кэша рядом с данными   ·   {}", size(n)),
                         53,
                         y,
-                        360,
+                        320,
                         30,
                         14,
                         WHITE,
@@ -749,18 +724,18 @@ impl Ui {
                             c.dc,
                             wide(&path).as_ptr(),
                             -1,
-                            &mut c.rect(23, y + 30, 393, 43),
+                            &mut c.rect(23, y + 30, 353, 43),
                             DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL,
                         );
                         SelectObject(c.dc, old);
                         DeleteObject(f);
                     }
                 }
-                self.button(c, Back, 22, h - 54, 396, "Вернуться к настройке", false)
+                self.button(c, Back, 22, h - 54, 356, "Вернуться к настройке", false)
             }
             ResultPage => {
-                c.fill(22, 79, 396, h - 165, 6, FIELD);
-                self.button(c, Back, 22, h - 60, 396, "Закрыть", true)
+                c.fill(22, 79, 356, h - 165, 6, FIELD);
+                self.button(c, Back, 22, h - 60, 356, "Закрыть", true)
             }
             _ => (),
         }
