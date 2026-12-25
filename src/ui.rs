@@ -11,7 +11,6 @@ pub enum Page {
     Settings,
     Updates,
     Installing,
-    DriverPage,
     LogPage,
     Apps,
     Add,
@@ -33,8 +32,6 @@ pub enum Action {
     InstallUpdate,
     Rescan,
     Driver,
-    CheckDriver,
-    ToggleDriver,
     Logs,
     LogAlerts,
     LogReview,
@@ -101,7 +98,7 @@ pub struct Ui {
     pub h: HWND,
     pub path: Paths,
     pub pref: Prefs,
-    pub driver: nvidia::Driver,
+    pub driver: Option<std::thread::JoinHandle<bool>>,
     pub updates: update::Updates,
     pub logs: logs::Monitor,
     pub hangs: hangs::Monitor,
@@ -527,7 +524,7 @@ impl Ui {
                 self.hidden_before = false;
                 self.hide()
             }
-            DriverPage | LogPage | Palette | ResultPage => self.go(Settings),
+            LogPage | Palette | ResultPage => self.go(Settings),
             Preview | Suggest => self.go(Setup),
             Installed => self.go(Add),
             Add | Setup => {
@@ -589,9 +586,7 @@ impl Ui {
                 self.go(Main);
                 self.refresh();
             }
-            Driver => self.go(DriverPage),
-            CheckDriver => self.start_driver(false),
-            ToggleDriver => self.toggle_driver(),
+            Driver => self.open_drivers(),
             Logs => self.go(LogPage),
             LogAlerts | LogReview | LogArchives | LogAdd | LogForget => self.log_action(act),
             ToggleHangs => {

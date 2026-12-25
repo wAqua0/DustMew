@@ -308,7 +308,7 @@ impl Ui {
                 "Результат очистки",
                 idle && !self.result.is_empty(),
             ),
-            (Driver, "Драйвер NVIDIA", idle),
+            (Driver, "Драйверы", idle && self.driver.is_none()),
             (Logs, "Журналы приложений", idle),
             (ToggleHangs, "Сообщать о зависаниях", idle),
             (Icons, "Значки в трее", true),
@@ -339,75 +339,6 @@ impl Ui {
         c.line(104, 318, 378, 318, 1., 0x38383c);
         self.hit(c, Quit, 93, 325, 293, 40, "");
         c.label("Выйти из DustMew", 104, 325, 260, 40, 16, SOFT);
-    }
-
-    fn driver_view(&mut self, c: &mut Canvas) {
-        let idle = self.driver.job.is_none();
-        c.label("Windows Update", 22, 72, 218, 36, 17, WHITE);
-        if idle {
-            self.button(c, CheckDriver, 248, 72, 132, "Проверить", false);
-        }
-        let status = if self.driver.status.is_empty() {
-            "Разовая проверка без установки"
-        } else {
-            &self.driver.status
-        };
-        for (i, line) in status
-            .split_once(" • ")
-            .map_or([status, ""], |(a, b)| [a, b])
-            .iter()
-            .enumerate()
-        {
-            c.label(line, 22, 110 + i as i32 * 21, 356, 21, 14, LILAC);
-        }
-        c.line(22, 157, 378, 157, 1., 0x38383c);
-        c.label("Автоустановка", 22, 169, 208, 32, 17, WHITE);
-        c.text(
-            if self.pref.nvidia {
-                "Включена"
-            } else {
-                "Выключена"
-            },
-            234,
-            169,
-            144,
-            32,
-            14,
-            600,
-            SOFT,
-            DT_RIGHT,
-        );
-        for (i, line) in [
-            "Рекомендуемые драйверы устанавливаются",
-            "сразу после включения, при запуске и раз в сутки.",
-            "Нужны права администратора. Экран может",
-            "погаснуть. Компьютер не перезагрузится.",
-        ]
-        .iter()
-        .enumerate()
-        {
-            c.text(line, 22, 207 + i as i32 * 22, 356, 22, 14, 400, SOFT, 0);
-        }
-        if idle {
-            let label = if self.pref.nvidia {
-                "Отключить автоустановку"
-            } else {
-                "Включить автоустановку"
-            };
-            self.button(c, ToggleDriver, 20, 318, 360, label, false);
-        } else {
-            c.text(
-                "Дождитесь завершения операции",
-                20,
-                318,
-                360,
-                35,
-                15,
-                600,
-                MUTED,
-                DT_CENTER,
-            );
-        }
     }
 
     fn logs_view(&mut self, c: &mut Canvas) {
@@ -643,7 +574,7 @@ impl Ui {
             for (i, line) in release.notes.lines().take(2).enumerate() {
                 c.text(line, 46, 187 + i as i32 * 21, 308, 21, 14, 400, WHITE, 0);
             }
-            if self.busy.is_empty() && self.driver.job.is_none() {
+            if self.busy.is_empty() && self.driver.is_none() {
                 c.text(
                     "После установки DustMew перезапустится.",
                     46,
@@ -837,7 +768,6 @@ impl Ui {
             return;
         }
         let title = match self.page {
-            DriverPage => "Драйвер NVIDIA",
             LogPage => "Журналы приложений",
             Apps => "Кэш приложений",
             Add => "Добавить приложение",
@@ -855,7 +785,6 @@ impl Ui {
         c.line(376, 23, 362, 37, 1.8, WHITE);
         c.line(22, 58, 378, 58, 1., 0x48484c);
         match self.page {
-            DriverPage => self.driver_view(c),
             LogPage => self.logs_view(c),
             Apps => self.apps_view(c),
             Add => {

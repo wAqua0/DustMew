@@ -130,7 +130,7 @@ impl ui::Ui {
             || self.path.fixture
             || !self.pref.watch_hangs
             || self.busy == "Очистка"
-            || self.driver.job.is_some()
+            || self.driver.is_some()
         {
             return;
         }

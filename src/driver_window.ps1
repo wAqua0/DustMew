@@ -1,0 +1,342 @@
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+$markup = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="DustMew · Драйверы"
+ Width="706" Height="544" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
+ Background="Transparent" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" Foreground="#F6F5FB"
+ UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+ <Window.Resources>
+  <Style TargetType="CheckBox">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="CheckBox">
+     <Border Name="Box" Width="17" Height="17" CornerRadius="5" Background="#222227" BorderThickness="1.4" BorderBrush="#9895A9">
+      <Path Name="Tick" Data="M 0,4 L 3.5,7.5 10,0.5" Stroke="#1B1927" StrokeThickness="1.8"
+        StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#F2F1FF"/></Trigger>
+      <Trigger Property="IsChecked" Value="True">
+       <Setter TargetName="Box" Property="Background" Value="#BDB6FF"/>
+       <Setter TargetName="Box" Property="BorderBrush" Value="#BDB6FF"/>
+       <Setter TargetName="Tick" Property="Opacity" Value="1"/>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="Button">
+   <Setter Property="Background" Value="#303039"/><Setter Property="Foreground" Value="#F6F5FB"/>
+   <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="14"/>
+   <Setter Property="Height" Value="38"/><Setter Property="Padding" Value="15,0"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="Button">
+     <Border Name="Surface" CornerRadius="10" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.82"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.65"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.42"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#BDB6FF"/><Setter Property="Foreground" Value="#201D31"/>
+  </Style>
+ </Window.Resources>
+ <Border CornerRadius="20" Background="#19191D" BorderBrush="#464551" BorderThickness="1" Padding="23,18">
+  <Grid>
+   <DockPanel Name="Main">
+    <Grid Name="Heading" DockPanel.Dock="Top" Background="Transparent" Height="42">
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <TextBlock Text="DustMew" FontWeight="Bold" FontSize="24"/>
+      <TextBlock Text="  /  Драйверы" Foreground="#BBB4FB" FontSize="24" FontWeight="SemiBold"/>
+     </StackPanel>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="Refresh" Content="Проверить снова"/>
+      <Button Name="Dismiss" Margin="8,0,0,0" Padding="0" Width="38" Content="×" FontSize="22" AutomationProperties.Name="Закрыть"/>
+     </StackPanel>
+    </Grid>
+    <Border DockPanel.Dock="Top" Background="#252532" CornerRadius="12" Margin="0,14,0,12" Padding="15,11">
+     <StackPanel>
+      <TextBlock Name="Model" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" Text="Определяем модель компьютера…"/>
+      <TextBlock Name="Specs" Foreground="#D0CFDC" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      <TextBlock Name="System" Foreground="#ACAABC" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0"/>
+     </StackPanel>
+    </Border>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+     <Button DockPanel.Dock="Right" Name="Inventory" FontSize="13" Height="31" Content="Все устройства"/>
+     <TextBlock Name="Source" VerticalAlignment="Center" Foreground="#CBC5FF" FontSize="14" TextWrapping="Wrap" Margin="2,0,8,0"/>
+    </DockPanel>
+    <StackPanel DockPanel.Dock="Bottom">
+     <ProgressBar Height="4" Name="Progress" Background="#393841" Foreground="#BAB1FF" BorderThickness="0" Margin="0,12,0,10"/>
+     <TextBlock Name="Status" TextWrapping="Wrap" FontSize="13" Foreground="#CAC8D3" Margin="1,0,0,12"/>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Name="Install" Style="{StaticResource primary}" Content="Установить выбранные"/>
+      <Button DockPanel.Dock="Right" Name="All" Margin="0,0,9,0" Content="Установить все"/>
+      <TextBlock Name="Count" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold"/>
+     </DockPanel>
+    </StackPanel>
+    <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Name="Rows"/>
+    </ScrollViewer>
+   </DockPanel>
+   <Grid Name="Prompt" Visibility="Collapsed" Background="#6419191D">
+    <Border Width="382" Padding="23" CornerRadius="16" Background="#282831" BorderBrush="#575566" BorderThickness="1" VerticalAlignment="Center">
+     <StackPanel>
+      <TextBlock Name="Question" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      <TextBlock Name="Notice" Margin="0,10,0,21" Foreground="#D5D4DF" FontSize="14" TextWrapping="Wrap"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+       <Button Name="Cancel" Margin="0,0,9,0"/>
+       <Button Name="Accept" Style="{StaticResource primary}"/>
+      </StackPanel>
+     </StackPanel>
+    </Border>
+   </Grid>
+  </Grid>
+ </Border>
+</Window>
+'@
+$win = [Windows.Markup.XamlReader]::Parse($markup)
+$win.MaxHeight = [System.Windows.SystemParameters]::WorkArea.Height
+$win.MaxWidth = [System.Windows.SystemParameters]::WorkArea.Width
+$ui = @{}
+foreach ($name in [regex]::Matches($markup, ' Name="(\w+)"')) {
+    $key = $name.Groups[1].Value
+    $ui[$key] = $win.FindName($key)
+}
+$state = @{ Busy=$false; Inventory=$false; Report=$null; Checks=@(); Labels=@{}; Phase=''; Pending=@(); Done=$false }
+$timer = [Windows.Threading.DispatcherTimer]::new()
+$timer.Interval = [timespan]::FromMilliseconds(70)
+
+function Show-Entrance($control) {
+    if ([System.Windows.SystemParameters]::ClientAreaAnimation) {
+        $fade = [Windows.Media.Animation.DoubleAnimation]::new(0,1,[timespan]::FromMilliseconds(180))
+        $control.BeginAnimation([Windows.UIElement]::OpacityProperty,$fade)
+    }
+}
+
+function Update-Buttons {
+    $n = @($state.Checks | Where-Object IsChecked).Count
+    $ui.Count.Text = "Выбрано: $n"
+    $can = !$state.Busy -and !$state.Done
+    $ui.Install.IsEnabled = $can -and $n -gt 0
+    $ui.All.IsEnabled = $can -and $state.Checks.Count -gt 0
+    $ui.Refresh.IsEnabled = !$state.Busy
+    $ui.Rows.IsEnabled = !$state.Busy -and !$state.Done
+    $ui.Inventory.IsEnabled = !$state.Busy -and $null -ne $state.Report -and !$state.Done
+    $ui.Dismiss.IsEnabled = $state.Phase -ne 'installing'
+}
+
+function Add-DeviceRow($device, $offer) {
+    $row = [Windows.Controls.Border]::new()
+    $row.CornerRadius = 9
+    $row.Background = '#242429'
+    $row.Padding = '13,10'
+    $row.Margin = '0,0,4,6'
+    $panel = [Windows.Controls.DockPanel]::new()
+    $row.Child = $panel
+    if ($offer) {
+        $check = [Windows.Controls.CheckBox]::new()
+        $check.Margin = '0,0,12,0'
+        $check.VerticalAlignment = 'Center'
+        $check.LayoutTransform = [Windows.Media.ScaleTransform]::new(1.3,1.3)
+        $check.Tag = $offer
+        [Windows.Automation.AutomationProperties]::SetName($check,$device.Name)
+        $check.Add_Click({ Update-Buttons })
+        $state.Checks += $check
+        [void]$panel.Children.Add($check)
+    }
+    $status = [Windows.Controls.TextBlock]::new()
+    $status.VerticalAlignment = 'Center'
+    $status.Foreground = '#C4BBFF'
+    $status.MaxWidth = 205
+    $status.TextWrapping = 'Wrap'
+    $status.Margin = '10,0,0,0'
+    $status.Text = if ($offer) { 'Обновление' } else { 'Нет предложения' }
+    if ($device.Missing) { $status.Text = 'Нет драйвера'; $status.Foreground = '#F9C68E' }
+    [Windows.Controls.DockPanel]::SetDock($status,'Right')
+    [void]$panel.Children.Add($status)
+    $info = [Windows.Controls.StackPanel]::new()
+    $title = [Windows.Controls.TextBlock]::new()
+    $title.FontWeight = 'SemiBold'
+    $title.FontSize = 14
+    $title.TextWrapping = 'Wrap'
+    $title.Text = $device.Name
+    $detail = [Windows.Controls.TextBlock]::new()
+    $detail.Foreground = '#BAB9C9'
+    $detail.Margin = '0,3,0,0'
+    $version = if ($device.Missing) { 'Отсутствует' } elseif ($device.Version) { $device.Version } else { 'Версия неизвестна' }
+    $detail.Text = $version
+    if ($offer) {
+        $detail.Text = "$version   →   $($offer.Version)     ·     ASUS"
+        $state.Labels[$offer.Hash] += @($status)
+    } elseif ($device.Missing) { $detail.Text = 'Нет подтверждённого пакета для установки' }
+    [void]$info.Children.Add($title)
+    [void]$info.Children.Add($detail)
+    [void]$panel.Children.Add($info)
+    [void]$ui.Rows.Children.Add($row)
+}
+
+function Show-Report {
+    $r = $state.Report
+    $pc = $r.Pc
+    $ui.Model.Text = "$($pc.Model)  ·  $($pc.Maker)"
+    $ui.Specs.Text = (@($pc.Cpu,$pc.Gpu) | Where-Object { $_ }) -join '   /   '
+    $ui.System.Text = "$($pc.Windows)  ·  $($pc.Build)     /     Устройств: $($pc.Devices.Count)"
+    $ui.Source.Text = $r.Note
+    $ui.Rows.Children.Clear()
+    $ui.Scroll.ScrollToHome()
+    $state.Checks = @()
+    $state.Labels = @{}
+    $byDevice = @{}
+    foreach ($offer in $r.Updates) {
+        $byDevice[$offer.Device.Key] = $offer
+        Add-DeviceRow $offer.Device $offer
+    }
+    foreach ($device in $pc.Devices | Sort-Object @{Expression='Missing';Descending=$true}, Name) {
+        if (!$byDevice[$device.Key] -and ($device.Missing -or $state.Inventory)) { Add-DeviceRow $device $null }
+    }
+    $ui.Inventory.Content = if ($state.Inventory) { 'Только обновления' } else { 'Все устройства' }
+    $ui.Status.Text = if (!$r.Updates.Count) {
+        'Нет подтверждённых обновлений. Устройства без подходящих пакетов нельзя выбрать для установки.'
+    } else { 'Установка доступна только для проверенных совпадений. Выберите нужные драйверы.' }
+    Update-Buttons
+    Show-Entrance $ui.Rows
+}
+
+function Show-Question($phase) {
+    $state.Phase = $phase
+    if ($phase -eq 'restart') {
+        $ui.Question.Text = 'Перезагрузить компьютер?'
+        $ui.Notice.Text = $ui.Status.Text + ' Сохраните открытые документы. Можно перезагрузить компьютер позднее.'
+        $ui.Cancel.Content = 'Позже'
+        $ui.Accept.Content = 'Перезагрузить'
+    } else {
+        $ui.Question.Text = "Установить драйверы ($($state.Pending.Count))?"
+        $ui.Notice.Text = 'Источник: ASUS. Windows запросит права администратора. Экран или сеть могут ненадолго отключиться.'
+        $ui.Cancel.Content = 'Отмена'
+        $ui.Accept.Content = 'Установить'
+    }
+    $ui.Main.IsEnabled = $false
+    $ui.Main.Effect = [Windows.Media.Effects.BlurEffect]::new()
+    $ui.Main.Effect.Radius = 8
+    $ui.Prompt.Visibility = 'Visible'
+    Show-Entrance $ui.Prompt
+    [void]$ui.Cancel.Focus()
+}
+
+function Hide-Question {
+    $ui.Prompt.Visibility = 'Collapsed'
+    $ui.Main.Effect = $null
+    $ui.Main.IsEnabled = $true
+    $state.Phase = ''
+}
+
+function Start-DriverWork($install) {
+    if ($state.Busy) { return }
+    $state.Busy = $true
+    $state.Queue = [Collections.Concurrent.ConcurrentQueue[object]]::new()
+    $state.Worker = [powershell]::Create()
+    $ui.Progress.IsIndeterminate = $true
+    $ui.Progress.Value = 0
+    if ($install) {
+        foreach ($check in $state.Checks) { $check.IsChecked = $state.Pending.Hash -contains $check.Tag.Hash }
+        $state.Phase = 'installing'
+        $ui.Status.Text = 'Подготовка к установке…'
+        $command = 'Install-DriverSelection $selection $queue'
+    } else {
+        $state.Phase = 'scanning'
+        $state.Done = $false
+        $state.Inventory = $false
+        $state.Report = $null
+        $state.Checks = @()
+        $ui.Rows.Children.Clear()
+        $ui.Source.Text = 'Проверяем оборудование и каталог производителя…'
+        $ui.Status.Text = 'Ничего не будет установлено без подтверждения.'
+        $command = 'Get-DriverReport'
+    }
+    Update-Buttons
+    $scriptText = 'param($selection,$queue)' + [Environment]::NewLine + $driverEngine.ToString() + [Environment]::NewLine + $command
+    [void]$state.Worker.AddScript($scriptText).AddArgument($state.Pending).AddArgument($state.Queue)
+    $state.Job = $state.Worker.BeginInvoke()
+    $timer.Start()
+}
+
+function Update-DriverWork {
+    $finished = $state.Job.IsCompleted
+    $eventItem = $null
+    while ($state.Queue.TryDequeue([ref]$eventItem)) {
+        foreach ($label in $state.Labels[$eventItem.Hash]) { $label.Text = $eventItem.Text }
+        $ui.Progress.IsIndeterminate = $eventItem.Percent -lt 0
+        if ($eventItem.Percent -ge 0) { $ui.Progress.Value = $eventItem.Percent }
+        $target = $state.Pending | Where-Object Hash -eq $eventItem.Hash | Select-Object -First 1
+        $ui.Status.Text = "$($target.Device.Name)   ·   $($eventItem.Text)"
+    }
+    if (!$finished) { return }
+    $timer.Stop()
+    $ui.Progress.IsIndeterminate = $false
+    $state.Busy = $false
+    $state.Done = $state.Phase -eq 'installing'
+    $state.Phase = ''
+    try {
+        $result = $state.Worker.EndInvoke($state.Job)[0]
+        if ($state.Worker.HadErrors -or !$result) { throw 'Ошибка проверки.' }
+        if ($state.Done) {
+            $ui.Status.Text = "Установщик завершён: $($result.Completed). Ошибок: $($result.Failed)."
+            if ($result.Completed -gt 0) { Show-Question 'restart' }
+        } else {
+            $state.Report = $result
+            $state.Inventory = !$result.Updates.Count
+            Show-Report
+        }
+    } catch {
+        $ui.Source.Text = 'Операция не завершена'
+        $ui.Status.Text = 'Проверьте доступ к оборудованию и повторите проверку.'
+    } finally { $state.Worker.Dispose(); Update-Buttons }
+}
+
+$timer.Add_Tick({ Update-DriverWork })
+$ui.Heading.Add_MouseLeftButtonDown({ $win.DragMove() })
+$ui.Dismiss.Add_Click({ $win.Close() })
+$ui.Inventory.Add_Click({
+    $picked = @($state.Checks | Where-Object IsChecked | ForEach-Object { $_.Tag.Device.Key })
+    $state.Inventory = !$state.Inventory
+    Show-Report
+    foreach ($check in $state.Checks) { $check.IsChecked = $picked -contains $check.Tag.Device.Key }
+    Update-Buttons
+})
+$ui.Refresh.Add_Click({ Start-DriverWork $false })
+$ui.Install.Add_Click({
+    $state.Pending = @($state.Checks | Where-Object IsChecked | ForEach-Object { $_.Tag })
+    if ($state.Pending.Count) { Show-Question 'confirm' }
+})
+$ui.All.Add_Click({
+    $state.Pending = @($state.Report.Updates)
+    if ($state.Pending.Count) { Show-Question 'confirm' }
+})
+$ui.Cancel.Add_Click({ Hide-Question })
+$ui.Accept.Add_Click({
+    $phase = $state.Phase
+    Hide-Question
+    if ($phase -eq 'confirm') { Start-DriverWork $true }
+    if ($phase -eq 'restart') {
+        & ([IO.Path]::Combine([Environment]::SystemDirectory,'shutdown.exe')) /r /t 0
+        if ($LASTEXITCODE) { $ui.Status.Text = 'Перезагрузите компьютер вручную.' }
+    }
+})
+$win.Add_KeyDown({
+    if ($_.Key -eq 'Escape') {
+        if ($ui.Prompt.IsVisible) { Hide-Question } else { $win.Close() }
+    }
+})
+$win.Add_Closing({
+    if ($state.Phase -eq 'installing') { $_.Cancel = $true; return }
+    $timer.Stop()
+    if ($state.Busy) { [void]$state.Worker.BeginStop($null,$null) }
+})
+$win.Add_Loaded({ Show-Entrance $ui.Main; Start-DriverWork $false })

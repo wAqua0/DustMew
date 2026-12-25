@@ -85,7 +85,6 @@ impl Paths {
 #[serde(default)]
 pub struct Prefs {
     pub notify: bool,
-    pub nvidia: bool,
     pub watch_hangs: bool,
     pub log_alerts: bool,
     pub log_folders: BTreeSet<PathBuf>,
@@ -102,7 +101,6 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             notify: true,
-            nvidia: false,
             watch_hangs: false,
             log_alerts: false,
             log_folders: Default::default(),

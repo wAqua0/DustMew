@@ -525,9 +525,6 @@ pub unsafe fn run() {
     ui.schedule_logs();
     ui.schedule_archives();
     ui.schedule_hangs();
-    if ui.pref.nvidia && !ui.path.fixture {
-        SetTimer(h, 6, 30000, None);
-    }
     let timer = CreateWaitableTimerExW(
         null(),
         null(),

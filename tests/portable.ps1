@@ -177,10 +177,8 @@ try{
     Invoke-Click 324 29
     Start-Sleep -Milliseconds 180
     Invoke-Click 118 168
-    Save-Window 'driver'
+    # The fixture cannot launch the separate hardware scanner.
     if([SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32770'))){throw 'Unexpected driver dialog'}
-    Invoke-Click 369 29
-    Start-Sleep -Milliseconds 180
     Invoke-Click 118 208
     Save-Window 'logs'
     Invoke-Click 351 89

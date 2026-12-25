@@ -32,12 +32,12 @@ fn from_wide(s: &[u16]) -> String {
     String::from_utf16_lossy(&s[..s.iter().position(|v| *v == 0).unwrap_or(s.len())])
 }
 mod draw;
+mod drivers;
 mod hangs;
 #[path = "../tests/inspection.rs"]
 mod inspection;
 mod logs;
 mod motion;
-mod nvidia;
 mod tray;
 mod ui;
 mod update;

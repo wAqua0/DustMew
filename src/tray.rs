@@ -149,8 +149,8 @@ impl Ui {
         }
     }
     pub fn exit(&mut self) {
-        if self.driver.job.is_some() {
-            self.warn("Дождитесь завершения операции Центра обновления Windows.");
+        if self.driver.is_some() {
+            self.warn("Сначала закройте окно драйверов.");
             return;
         }
         unsafe {

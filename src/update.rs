@@ -233,7 +233,7 @@ impl ui::Ui {
         if self.page != ui::Page::Updates
             || self.updates.busy()
             || !self.busy.is_empty()
-            || self.driver.job.is_some()
+            || self.driver.is_some()
             || self.path.fixture
         {
             return;
