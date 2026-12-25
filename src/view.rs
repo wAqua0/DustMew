@@ -533,11 +533,7 @@ impl Ui {
         c.line(333, 83, 347, 97, 1.8, SOFT);
         c.line(347, 83, 333, 97, 1.8, SOFT);
         c.text(
-            &format!(
-                "DustMew {}   ·   Сборка {}",
-                env!("CARGO_PKG_VERSION"),
-                update::BUILD
-            ),
+            concat!("DustMew ", env!("CARGO_PKG_VERSION")),
             46,
             109,
             306,
@@ -563,7 +559,7 @@ impl Ui {
             );
         } else if let Some(release) = self.updates.available() {
             c.label(
-                &format!("DustMew {}   ·   Сборка {}", release.version, release.build),
+                &format!("DustMew {}", release.version),
                 46,
                 155,
                 308,
@@ -618,17 +614,9 @@ impl Ui {
                 17,
                 if error.is_some() { 0xffa5aa } else { LILAC },
             );
-            c.text(
-                error.unwrap_or("Новых сборок пока нет."),
-                46,
-                199,
-                310,
-                25,
-                14,
-                400,
-                SOFT,
-                0,
-            );
+            if let Some(message) = error {
+                c.text(message, 46, 199, 310, 25, 14, 400, SOFT, 0);
+            }
             self.button(c, CheckUpdate, 44, 258, 312, "Проверить ещё раз", false);
         }
         if installing {
