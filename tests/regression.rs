@@ -1,6 +1,29 @@
 use super::*;
 
 #[test]
+fn bell_swings_once_and_returns_to_rest() {
+    use motion::{bell_angle, BELL_DURATION};
+    assert_eq!(bell_angle(0.), 0.);
+    assert_eq!(bell_angle(0.13), 15.);
+    assert_eq!(bell_angle(0.35), -9.);
+    assert_eq!(bell_angle(BELL_DURATION), 0.);
+    assert_eq!(bell_angle(1.5), 0.);
+    for (from, to) in [(0., 0.13), (0.13, 0.35), (0.35, BELL_DURATION)] {
+        let mut last = bell_angle(from);
+        for i in 1..=60 {
+            let angle = bell_angle(from + (to - from) * i as f32 / 60.);
+            assert!((angle - last).abs() < 0.7);
+            assert!(if from == 0.13 {
+                angle <= last
+            } else {
+                angle >= last
+            });
+            last = angle;
+        }
+    }
+}
+
+#[test]
 fn navigation_and_folds_ease_to_the_exact_tray_bounds() {
     let work = RECT {
         left: 0,

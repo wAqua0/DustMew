@@ -34,6 +34,19 @@ pub fn ease(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+pub const BELL_DURATION: f32 = 0.52;
+
+// Rotate about the hook, with a shorter return arc and no idle oscillation.
+pub fn bell_angle(seconds: f32) -> f32 {
+    if seconds < 0.13 {
+        15. * ease(seconds / 0.13)
+    } else if seconds < 0.35 {
+        15. - 24. * ease((seconds - 0.13) / 0.22)
+    } else {
+        -9. * (1. - ease((seconds - 0.35) / (BELL_DURATION - 0.35)))
+    }
+}
+
 pub fn between(a: RECT, b: RECT, t: f32) -> RECT {
     let mix = |x: i32, y: i32| x + ((y - x) as f32 * t).round() as i32;
     RECT {

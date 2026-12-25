@@ -192,6 +192,7 @@ enum Outcome {
 pub struct Updates {
     job: Option<std::thread::JoinHandle<Result<Outcome>>>,
     offer: Option<(Release, Snapshot)>,
+    last_check: Option<Instant>,
     pub error: Option<&'static str>,
     pub since: Option<Instant>,
     pub step: Arc<AtomicU64>,
@@ -204,15 +205,50 @@ impl Updates {
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
+    pub fn unread(&self, prefs: &Prefs) -> bool {
+        self.available().is_some_and(|release| {
+            !prefs.read_update.as_ref().is_some_and(|(version, build)| {
+                *version == release.version && *build == release.build
+            })
+        })
+    }
+    fn mark_read(&self, prefs: &mut Prefs) -> bool {
+        if self.busy() || !self.unread(prefs) {
+            return false;
+        }
+        let release = self.available().unwrap();
+        prefs.read_update = Some((release.version.clone(), release.build));
+        true
+    }
 }
 
 impl ui::Ui {
+    pub fn mark_update_read(&mut self) {
+        if self.updates.mark_read(&mut self.pref) && self.pref.save_settings(&self.path).is_err() {
+            self.warn("Не удалось сохранить настройки.");
+        }
+    }
+
+    pub fn check_update_if_due(&mut self) {
+        if self.pref.notify
+            && !self.path.fixture
+            && !self.path.inspect
+            && self
+                .updates
+                .last_check
+                .is_none_or(|t| t.elapsed().as_secs() >= 6 * 3600)
+        {
+            self.check_update();
+        }
+    }
+
     pub fn check_update(&mut self) {
         if self.updates.busy() {
             return;
         }
         self.updates.error = None;
         self.updates.since = Some(Instant::now());
+        self.updates.last_check = self.updates.since;
         let fixture = self.path.fixture;
         self.updates.job = Some(std::thread::spawn(move || {
             if fixture {
@@ -313,6 +349,39 @@ mod regression {
             sha256: "0".repeat(64),
         }
     }
+    #[test]
+    fn viewing_an_update_clears_only_its_notice() {
+        let home = std::env::temp_dir().join(format!("notice-{}", scanner::unique()));
+        let paths = Paths::fixture(home.clone());
+        fs::create_dir_all(&paths.dir).unwrap();
+        let snapshot = Snapshot {
+            git: PathBuf::new(),
+            id: scanner::identity(&home, true).unwrap(),
+            path: home,
+        };
+        let mut updates = Updates::default();
+        let mut prefs = Prefs::default();
+        assert!(!updates.unread(&prefs));
+        let mut release = sample();
+        release.build += 1;
+        updates.offer = Some((release, snapshot));
+        assert!(updates.unread(&prefs));
+        updates.job = Some(std::thread::spawn(|| Ok(Outcome::Checked(None))));
+        assert!(!updates.mark_read(&mut prefs));
+        updates.job.take().unwrap().join().unwrap().unwrap();
+        assert!(updates.mark_read(&mut prefs));
+        assert!(!updates.mark_read(&mut prefs));
+        assert!(updates.available().is_some());
+        prefs.save_settings(&paths).unwrap();
+        let loaded = Prefs::load(&paths);
+        assert!(!updates.unread(&loaded));
+        updates.offer.as_mut().unwrap().0.build += 1;
+        assert!(updates.unread(&loaded));
+        updates.offer.as_mut().unwrap().0.version = "10.0.0".into();
+        updates.offer.as_mut().unwrap().0.build -= 1;
+        assert!(updates.unread(&loaded));
+    }
+
     #[test]
     fn release_order_and_validation() {
         let mut r = sample();

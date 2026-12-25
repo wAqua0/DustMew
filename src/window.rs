@@ -140,6 +140,11 @@ impl Ui {
         match msg {
             WM_PAINT | WM_PRINTCLIENT => {
                 let frame_start = Instant::now();
+                if self.bell_started.is_some_and(|start| {
+                    !self.motion || start.elapsed().as_secs_f32() >= motion::BELL_DURATION
+                }) {
+                    self.bell_started = None;
+                }
                 let phase = if msg == WM_PAINT {
                     self.step_scene()
                 } else {
@@ -184,9 +189,14 @@ impl Ui {
                     if self.transition.is_some_and(|(a, _)| self.phase(a) >= 1.) {
                         self.transition = None;
                     }
+                    if self.page == Page::Updates && self.scene.is_none() && IsWindowVisible(h) != 0
+                    {
+                        self.mark_update_read();
+                    }
                     if self.motion
                         && IsWindowVisible(h) != 0
                         && (self.scene.is_some()
+                            || self.bell_started.is_some()
                             || self.transition.is_some()
                             || self.page == Page::Main && !self.busy.is_empty()
                             || matches!(self.page, Page::Updates | Page::Installing)
@@ -237,6 +247,9 @@ impl Ui {
                     }
                     if a != self.hover {
                         let tip = hit.map(|it| it.tip.clone()).unwrap_or_default();
+                        if a == Some(Action::Bell) && self.motion && self.bell_started.is_none() {
+                            self.bell_started = Some(Instant::now());
+                        }
                         self.hover = a;
                         self.tip(&tip);
                         self.redraw();
@@ -278,6 +291,9 @@ impl Ui {
             WM_KEYDOWN => self.key(w as _),
             WM_TIMER => match w {
                 1 if matches!(self.page, Page::Main | Page::Apps) && self.busy.is_empty() => {
+                    if IsWindowVisible(h) != 0 {
+                        self.check_update_if_due();
+                    }
                     self.refresh()
                 }
                 2 if self.busy == "Очистка" => self.tray_update(None),
@@ -476,6 +492,7 @@ pub unsafe fn run() {
         focus: None,
         focus_edge: 0,
         hover: None,
+        bell_started: None,
         motion: motion_enabled(),
         scene: None,
         frame_timer: null_mut(),

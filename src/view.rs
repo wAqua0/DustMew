@@ -175,8 +175,11 @@ impl Ui {
         c.bell(
             283,
             28,
-            self.updates.available().is_some(),
+            self.pref.notify && self.updates.unread(&self.pref),
             self.hover == Some(Bell) || self.focus == Some(Bell),
+            self.bell_started.map_or(0., |start| {
+                motion::bell_angle(start.elapsed().as_secs_f32())
+            }),
         );
         self.hit(c, OpenSettings, 308, 10, 35, 36, "Настройки");
         for y in [21, 28, 35] {

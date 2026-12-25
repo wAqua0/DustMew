@@ -124,6 +124,7 @@ pub struct Ui {
     pub focus: Option<Action>,
     pub focus_edge: i32,
     pub hover: Option<Action>,
+    pub bell_started: Option<Instant>,
     pub motion: bool,
     pub scene: Option<motion::Scene>,
     pub frame_timer: HANDLE,
@@ -373,6 +374,7 @@ impl Ui {
         }
         self.scroll = if page == Apps { self.offset } else { 0 };
         self.page = page;
+        self.bell_started = None;
         self.transition = None;
         self.focus = if page == Confirm { Some(Back) } else { None };
         self.hover = None;
@@ -611,7 +613,10 @@ impl Ui {
             }
             Switch(i) => {
                 match i {
-                    0 => self.pref.notify = !self.pref.notify,
+                    0 => {
+                        self.pref.notify = !self.pref.notify;
+                        self.check_update_if_due();
+                    }
                     1 => self.pref.confirm = !self.pref.confirm,
                     _ => {
                         if self.path.startup(!self.pref.startup).is_ok() {

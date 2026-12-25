@@ -85,6 +85,7 @@ impl Paths {
 #[serde(default)]
 pub struct Prefs {
     pub notify: bool,
+    pub read_update: Option<(String, u32)>,
     pub watch_hangs: bool,
     pub log_alerts: bool,
     pub log_folders: BTreeSet<PathBuf>,
@@ -101,6 +102,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             notify: true,
+            read_update: None,
             watch_hangs: false,
             log_alerts: false,
             log_folders: Default::default(),
@@ -133,6 +135,9 @@ impl Prefs {
     }
     pub fn save(&self, p: &Paths) -> io::Result<()> {
         put(p.dir.join("rules.json"), &self.custom)?;
+        self.save_settings(p)
+    }
+    pub fn save_settings(&self, p: &Paths) -> io::Result<()> {
         put(p.dir.join("settings.json"), self)
     }
 }

@@ -189,6 +189,7 @@ impl Ui {
             }
             self.finish_scene();
             if page == Main {
+                self.check_update_if_due();
                 self.sort()
             }
             self.go(page);

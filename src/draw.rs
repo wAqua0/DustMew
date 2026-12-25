@@ -283,10 +283,18 @@ impl Canvas {
             if on { BG } else { 0xcacacf },
         );
     }
-    pub fn bell(&self, x: i32, y: i32, badge: bool, hot: bool) {
+    pub fn bell(&self, x: i32, y: i32, badge: bool, hot: bool, angle: f32) {
         let color = if hot || badge { LILAC } else { WHITE };
         let s = self.scale;
+        let mut state = 0;
+        let rotating = angle != 0. && unsafe { gp::GdipSaveGraphics(self.g, &mut state) } == gp::Ok;
         unsafe {
+            if rotating {
+                let (cx, cy) = (x as f32 * s, (y - 10) as f32 * s);
+                gp::GdipTranslateWorldTransform(self.g, cx, cy, gp::MatrixOrderPrepend);
+                gp::GdipRotateWorldTransform(self.g, angle, gp::MatrixOrderPrepend);
+                gp::GdipTranslateWorldTransform(self.g, -cx, -cy, gp::MatrixOrderPrepend);
+            }
             let mut pen = null_mut();
             gp::GdipCreatePen1(0xff000000 | color, 1.8 * s, gp::UnitPixel, &mut pen);
             gp::GdipDrawArc(
@@ -317,9 +325,26 @@ impl Canvas {
         }
         self.line(x - 10, y + 6, x + 10, y + 6, 1.8, color);
         self.fill(x - 1, y - 11, 2, 3, 1, color);
-        if badge {
-            self.fill(x + 3, y - 13, 11, 11, 5, BG);
-            self.fill(x + 5, y - 11, 7, 7, 3, LILAC);
+        unsafe {
+            if rotating {
+                gp::GdipRestoreGraphics(self.g, state);
+            }
+            if badge {
+                // Keep the light fixed while the bell moves beneath it.
+                let (cx, cy) = ((x + 11) as f32 * s, (y - 10) as f32 * s);
+                for (radius, argb) in [
+                    (8., 0x10000000 | LILAC),
+                    (6.5, 0x20000000 | LILAC),
+                    (5., 0x43000000 | LILAC),
+                    (3.5, 0xff000000 | LILAC),
+                ] {
+                    let mut brush = null_mut();
+                    let r = radius * s;
+                    gp::GdipCreateSolidFill(argb, &mut brush);
+                    gp::GdipFillEllipse(self.g, brush.cast(), cx - r, cy - r, r * 2., r * 2.);
+                    gp::GdipDeleteBrush(brush.cast());
+                }
+            }
         }
     }
 
