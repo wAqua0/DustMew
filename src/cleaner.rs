@@ -49,6 +49,9 @@ fn remove(p: &Paths, r: &Rule, e: &Entry) -> Result<(), &'static str> {
     if running(&r.processes) {
         return Err("приложение запущено");
     }
+    mark_delete(f)
+}
+pub fn mark_delete(f: File) -> Result<(), &'static str> {
     let info = FILE_DISPOSITION_INFO { DeleteFile: true };
     if unsafe {
         SetFileInformationByHandle(
