@@ -86,6 +86,8 @@ impl Paths {
 pub struct Prefs {
     pub notify: bool,
     pub nvidia: bool,
+    pub log_alerts: bool,
+    pub log_folders: BTreeSet<PathBuf>,
     pub confirm: bool,
     pub startup: bool,
     pub selected: BTreeSet<String>,
@@ -99,6 +101,8 @@ impl Default for Prefs {
         Self {
             notify: true,
             nvidia: false,
+            log_alerts: false,
+            log_folders: Default::default(),
             confirm: true,
             startup: false,
             selected: Default::default(),

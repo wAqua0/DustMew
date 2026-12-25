@@ -79,6 +79,7 @@ pub struct Ui {
     pub path: Paths,
     pub pref: Prefs,
     pub driver: nvidia::Driver,
+    pub logs: logs::Monitor,
     pub cleanup_balloon: bool,
     pub apps: Vec<App>,
     pub all: Vec<App>,

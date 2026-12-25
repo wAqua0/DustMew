@@ -164,6 +164,7 @@ impl Ui {
         }
         items.push((3, "Настройки".into(), true));
         items.push((7, "Драйвер NVIDIA…".into(), true));
+        items.push((8, "Журналы приложений…".into(), true));
         if !self.result.is_empty() {
             items.push((4, "Результат очистки".into(), true))
         }
@@ -182,6 +183,7 @@ impl Ui {
             4 => self.show(ResultPage),
             5 => self.exit(),
             7 => self.driver_menu(),
+            8 => self.log_menu(),
             _ => (),
         }
     }
