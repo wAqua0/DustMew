@@ -28,21 +28,9 @@ pub struct Rule {
     pub kind: String,
     pub recursive: bool,
     pub processes: Vec<String>,
-    pub effect: String,
     pub custom: Option<Custom>,
 }
 impl Rule {
-    pub fn tip(&self) -> String {
-        format!(
-            "{}\n{}",
-            self.effect,
-            self.roots
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
-    }
     pub fn active(&self, p: &Paths) -> bool {
         if let Some(c) = &self.custom {
             return self.roots == [c.root.clone()]
@@ -65,7 +53,6 @@ impl Custom {
             kind: "custom".into(),
             recursive: self.recursive,
             processes: vec![leaf(&self.app.exe)],
-            effect: "Пользовательская папка. Приложение может не восстановить файлы.".into(),
             custom: Some(self.clone()),
         }
     }
@@ -418,7 +405,6 @@ pub fn rules(p: &Paths, pref: &Prefs, apps: &[App]) -> Vec<Rule> {
                 .filter(|s| !s.is_empty())
                 .map(str::to_lowercase)
                 .collect(),
-            effect: v[8].into(),
             custom: None,
         });
     }

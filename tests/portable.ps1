@@ -13,6 +13,7 @@ public static class SlateTest {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h,int msg,IntPtr w,IntPtr l);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h,int msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect rect);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpi);
@@ -82,6 +83,12 @@ function Send-Slate([int]$msg,[int]$w,[int]$l){
     Start-Sleep -Milliseconds 170
 }
 function Invoke-Click([int]$x,[int]$y){Send-Slate 514 0 ($y*65536+$x)}
+function Assert-NoRowTooltip([int]$x,[int]$y){
+    $tip=[SlateTest]::Find($proc.Id,'tooltips_class32')
+    if(!$tip){throw 'Missing panel tooltip control'}
+    Send-Slate 512 0 ($y*65536+$x)
+    if([SlateTest]::SendMessageW($tip,1037,0,0) -ne [IntPtr]::Zero){throw "Row tooltip registered at $x,$y"}
+}
 function Save-Window([string]$name,[IntPtr]$handle=$hwnd){
     Start-Sleep -Milliseconds 200
     $bounds=[SlateTest]::Bounds($handle)
@@ -145,11 +152,15 @@ try{
     Invoke-Key 27
     if([SlateTest]::IsWindowVisible($menu)){throw 'Menu did not close'}
     $collapsed=[SlateTest]::Bounds($hwnd)
+    Assert-NoRowTooltip 174 247
+    Assert-NoRowTooltip 33 247
+    Assert-NoRowTooltip 174 79
     Invoke-Click 174 283
     Save-Window 'expanded'
     $expanded=[SlateTest]::Bounds($hwnd)
     if($expanded.B -ne $collapsed.B -or $expanded.X -ne $collapsed.X){throw 'Panel anchor moved'}
     if($expanded.Y -ne $collapsed.Y-119){throw 'Three categories and setup row should fit'}
+    Assert-NoRowTooltip 174 320
     Invoke-Click 66 320
     Save-Window 'partial'
     Invoke-Click 66 320

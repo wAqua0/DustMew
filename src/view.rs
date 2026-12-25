@@ -80,7 +80,6 @@ impl Ui {
         let r = &scan.rules[i];
         let stat = &scan.stats[i];
         let title = r.title.clone();
-        let tip = r.tip();
         let selected = self.pref.selected.contains(&r.id);
         let value = if stat.status.is_empty() {
             size(stat.bytes)
@@ -88,7 +87,7 @@ impl Ui {
             stat.status.clone()
         };
         let (x, h, sz) = if system { (20, 35, 17) } else { (55, 30, 15) };
-        self.hit(c, Category(i), x - 5, y, 426 - x, h, &tip);
+        self.hit(c, Category(i), x - 5, y, 426 - x, h, "");
         c.check(x + 3, y + (h - 21) / 2, selected as u8);
         if system {
             c.system(i, y + 5)
@@ -235,7 +234,6 @@ impl Ui {
                     let mut checked = 0;
                     let mut bytes = 0;
                     let mut incomplete = false;
-                    let mut tip = a.name.clone();
                     if let Some(scan) = &self.scan {
                         for (r, s) in scan
                             .rules
@@ -247,11 +245,10 @@ impl Ui {
                             checked += self.pref.selected.contains(&r.id) as i32;
                             bytes += s.bytes;
                             incomplete |= !s.status.is_empty();
-                            tip += &format!("\n{}", r.tip());
                         }
                     }
-                    self.hit(c, Parent(i), 15, y, 37, hh, &tip);
-                    self.hit(c, act, 52, y, 371, hh, &tip);
+                    self.hit(c, Parent(i), 15, y, 37, hh, "");
+                    self.hit(c, act, 52, y, 371, hh, "");
                     c.check(
                         23,
                         y + 8,
@@ -419,15 +416,7 @@ impl Ui {
                 {
                     let y = 111 + j as i32 * 41;
                     let a = self.all[i].clone();
-                    self.hit(
-                        c,
-                        Choose(i),
-                        16,
-                        y,
-                        405,
-                        41,
-                        &format!("{}\n{}", a.name, a.exe.display()),
-                    );
+                    self.hit(c, Choose(i), 16, y, 405, 41, "");
                     self.ico(c, &a, 24, y + 7, 27);
                     c.label(&a.name, 62, y, 207, 41, 15, WHITE);
                     c.text(
@@ -593,7 +582,7 @@ impl Ui {
                     let path = p.display().to_string();
                     let n = *n;
                     let y = 106 + 77 * j;
-                    self.hit(c, Use(i), 16, y, 407, 74, &path);
+                    self.hit(c, Use(i), 16, y, 407, 74, "");
                     c.check(22, y + 7, 0);
                     c.label(
                         &format!("Папка кэша рядом с данными   ·   {}", size(n)),
