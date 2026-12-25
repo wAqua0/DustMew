@@ -99,6 +99,9 @@ pub struct Ui {
     pub focus: Option<Action>,
     pub focus_edge: i32,
     pub hover: Option<Action>,
+    pub motion: bool,
+    pub transition: Option<(Action, Instant)>,
+    pub busy_since: Instant,
     pub expanded: BTreeSet<String>,
     pub offset: i32,
     pub scroll: i32,
@@ -132,6 +135,14 @@ impl Ui {
             InvalidateRect(self.h, null(), 0);
         }
     }
+    pub fn phase(&self, action: Action) -> f32 {
+        match self.transition {
+            Some((a, start)) if a == action && self.motion => {
+                (start.elapsed().as_secs_f32() / 0.24).min(1.)
+            }
+            _ => 1.,
+        }
+    }
     pub fn warn(&self, t: &str) {
         unsafe {
             MessageBoxW(
@@ -156,6 +167,7 @@ impl Ui {
             }
         }
         self.busy = label;
+        self.busy_since = Instant::now();
         self.cancel = Arc::default();
         self.progress.store(0, Ordering::Relaxed);
         let h = self.h as usize;
@@ -327,6 +339,7 @@ impl Ui {
         }
         self.scroll = if page == Main { self.offset } else { 0 };
         self.page = page;
+        self.transition = None;
         self.focus = if page == Confirm { Some(Back) } else { None };
         self.hover = None;
         self.hits.clear();
@@ -734,6 +747,9 @@ impl Ui {
                     self.delete()
                 }
             }
+        }
+        if self.motion && matches!(act, Category(_) | Parent(_) | Switch(_) | Sub) {
+            self.transition = Some((act, Instant::now()));
         }
         self.redraw()
     }

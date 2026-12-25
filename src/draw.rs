@@ -5,6 +5,7 @@ pub const SOFT: u32 = 0xc4c4c8;
 pub const MUTED: u32 = 0xa9a9af;
 pub const BG: u32 = 0x18181a;
 pub const FIELD: u32 = 0x29292c;
+pub const LILAC: u32 = 0xb9baff;
 pub fn bgr(c: u32) -> u32 {
     (c & 255) << 16 | (c & 0xff00) | c >> 16
 }
@@ -178,34 +179,70 @@ impl Canvas {
             }
         }
     }
-    pub fn check(&self, x: i32, y: i32, state: u8) {
+    pub fn check(&self, x: i32, y: i32, state: u8, t: f32) {
+        // Squash, rebound and settle without moving the hit target.
+        let d = (3.4 * (1. - t) * (t * std::f32::consts::TAU).sin()).round() as i32;
         self.fill(
-            x,
-            y,
-            21,
-            21,
-            5,
-            if state == 0 { 0x98989d } else { 0xe2e2e5 },
+            x - d,
+            y + d,
+            21 + 2 * d,
+            21 - 2 * d,
+            7,
+            if state == 0 { 0xa2a2a9 } else { WHITE },
         );
         if state == 0 {
-            self.fill(x + 2, y + 2, 17, 17, 3, BG)
+            self.fill(x + 2 - d, y + 2 + d, 17 + 2 * d, 17 - 2 * d, 5, BG)
         } else if state == 2 {
             self.fill(x + 5, y + 9, 11, 3, 1, BG)
         } else {
-            self.line(x + 5, y + 10, x + 9, y + 14, 2.4, BG);
-            self.line(x + 8, y + 14, x + 17, y + 6, 2.4, BG)
+            let a = (4. * (t * 3.).min(1.)).round() as i32;
+            let b = (8. * (t * 2. - 0.6).clamp(0., 1.)).round() as i32;
+            self.line(x + 5, y + 10, x + 5 + a, y + 10 + a, 2.4, BG);
+            if b > 0 {
+                self.line(x + 8, y + 15, x + 9 + b, y + 14 - b, 2.4, BG)
+            }
         }
     }
-    pub fn switch(&self, x: i32, y: i32, on: bool) {
-        self.fill(x, y, 51, 24, 12, if on { 0xe3e3e5 } else { 0x38383c });
+    pub fn switch(&self, x: i32, y: i32, on: bool, t: f32) {
+        let ease = t * t * (3. - 2. * t);
+        let pos = if on { ease } else { 1. - ease };
+        let stretch = (20. * pos * (1. - pos)).round() as i32;
+        let offset = ((27 - stretch) as f32 * pos).round() as i32;
+        self.fill(x, y, 51, 24, 12, if on { WHITE } else { 0x45454a });
         self.fill(
-            x + if on { 30 } else { 3 },
+            x + 3 + offset,
             y + 3,
-            18,
+            18 + stretch,
             18,
             9,
-            if on { 0x111113 } else { 0xb3b3b7 },
-        )
+            if on { BG } else { 0xcacacf },
+        );
+    }
+    pub fn loader(&self, x: i32, y: i32, seconds: f32) {
+        use std::f32::consts::FRAC_PI_4;
+        for i in [0, 1] {
+            let points = [0, 2, 4, 6].map(|j| {
+                let angle = (i + j) as f32 * FRAC_PI_4 - seconds * 2.4;
+                gp::PointF {
+                    X: (x as f32 + 10. * angle.cos()) * self.scale,
+                    Y: (y as f32 + 10. * angle.sin()) * self.scale,
+                }
+            });
+            unsafe {
+                let mut brush = null_mut();
+                gp::GdipCreateSolidFill(
+                    if i == 0 {
+                        0xff8586db
+                    } else {
+                        0xff000000 | LILAC
+                    },
+                    &mut brush,
+                );
+                gp::GdipFillPolygon(self.g, brush as _, points.as_ptr(), 4, gp::FillModeWinding);
+                gp::GdipDeleteBrush(brush as _);
+            }
+        }
+        self.fill(x - 5, y - 5, 10, 10, 5, BG);
     }
     pub fn icon(&self, h: HICON, x: i32, y: i32, d: i32) {
         if !h.is_null() {

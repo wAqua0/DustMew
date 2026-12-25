@@ -7,6 +7,16 @@ use windows_sys::Win32::{
     UI::Controls::*,
 };
 thread_local! {static STATE:RefCell<Option<Ui>>=const{RefCell::new(None)};}
+unsafe fn motion_enabled() -> bool {
+    let mut enabled = 0i32;
+    SystemParametersInfoW(
+        SPI_GETCLIENTAREAANIMATION,
+        0,
+        (&mut enabled as *mut i32).cast(),
+        0,
+    );
+    enabled != 0
+}
 impl Ui {
     unsafe fn tip(&mut self, txt: &str) {
         let mut t = TTTOOLINFOW::default();
@@ -149,12 +159,25 @@ impl Ui {
                 }
                 if msg == WM_PAINT {
                     EndPaint(h, &ps);
+                    if self.transition.is_some_and(|(a, _)| self.phase(a) >= 1.) {
+                        self.transition = None;
+                    }
+                    if self.motion && IsWindowVisible(h) != 0 {
+                        if self.transition.is_some() {
+                            SetTimer(h, 5, 16, None);
+                        } else if self.page == Page::Main && !self.busy.is_empty() {
+                            SetTimer(h, 5, 40, None);
+                        }
+                    }
                 }
             }
             WM_ERASEBKGND => return Some(1),
             WM_CLOSE => self.act(Action::Close),
             WM_DESTROY => self.destroy(),
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                if msg == WM_SETTINGCHANGE {
+                    self.motion = motion_enabled();
+                }
                 if IsWindowVisible(h) != 0 {
                     self.position()
                 }
@@ -216,6 +239,12 @@ impl Ui {
                 4 => {
                     KillTimer(h, 4);
                     self.finish()
+                }
+                5 => {
+                    KillTimer(h, 5);
+                    if IsWindowVisible(h) != 0 {
+                        self.redraw()
+                    }
                 }
                 _ => (),
             },
@@ -391,6 +420,9 @@ pub unsafe fn run() {
         focus: None,
         focus_edge: 0,
         hover: None,
+        motion: motion_enabled(),
+        transition: None,
+        busy_since: start,
         expanded: Default::default(),
         offset: 0,
         scroll: 0,

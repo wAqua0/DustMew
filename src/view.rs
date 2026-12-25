@@ -9,12 +9,17 @@ impl Ui {
             tip: tip.into(),
         });
         if self.focus == Some(a) || self.hover == Some(a) {
+            let radius = if self.page == Confirm && matches!(a, Back | Delete) {
+                17
+            } else {
+                6
+            };
             c.fill(
                 x,
                 y,
                 w,
                 h,
-                6,
+                radius,
                 if self.focus == Some(a) {
                     0x98989e
                 } else {
@@ -22,7 +27,7 @@ impl Ui {
                 },
             );
             if self.focus == Some(a) {
-                c.fill(x + 1, y + 1, w - 2, h - 2, 5, 0x303034)
+                c.fill(x + 1, y + 1, w - 2, h - 2, radius - 1, 0x303034)
             }
         }
     }
@@ -43,7 +48,7 @@ impl Ui {
             y + 2,
             w - 4,
             31,
-            6,
+            if self.page == Confirm { 15 } else { 6 },
             if light {
                 if lit {
                     WHITE
@@ -88,7 +93,12 @@ impl Ui {
         };
         let (x, h, sz) = if system { (20, 35, 17) } else { (55, 30, 15) };
         self.hit(c, Category(i), x - 5, y, 426 - x, h, "");
-        c.check(x + 3, y + (h - 21) / 2, selected as u8);
+        c.check(
+            x + 3,
+            y + (h - 21) / 2,
+            selected as u8,
+            self.phase(Category(i)),
+        );
         if system {
             c.system(i, y + 5)
         }
@@ -152,12 +162,17 @@ impl Ui {
     fn main_view(&mut self, c: &mut Canvas) {
         c.logo();
         c.text("Slate", 73, 5, 165, 47, 30, 700, WHITE, 0);
-        let status = if !self.busy.is_empty() {
-            self.busy
+        if self.busy.is_empty() {
+            c.text(&self.notice, 215, 8, 121, 42, 13, 400, MUTED, DT_RIGHT);
         } else {
-            &self.notice
-        };
-        c.text(status, 215, 8, 121, 42, 13, 400, MUTED, DT_RIGHT);
+            let seconds = if self.motion {
+                self.busy_since.elapsed().as_secs_f32()
+            } else {
+                0.
+            };
+            c.loader(249, 29, seconds);
+            c.label(self.busy, 266, 8, 78, 42, 14, LILAC);
+        }
         self.hit(c, Icons, 348, 10, 35, 36, "Значки в трее");
         c.fill(354, 17, 22, 22, 11, WHITE);
         c.fill(356, 19, 18, 18, 9, BG);
@@ -201,7 +216,10 @@ impl Ui {
             27,
             "Добавить программу или настроить папку",
         );
-        c.label("+ Добавить приложение", 22, 163, 214, 28, 14, SOFT);
+        c.fill(24, 168, 18, 18, 9, 0x383854);
+        c.line(29, 177, 37, 177, 1.6, LILAC);
+        c.line(33, 173, 33, 181, 1.6, LILAC);
+        c.label("Добавить приложение", 53, 163, 180, 28, 14, LILAC);
         if self.apps.len() > 8 {
             self.hit(c, Edit(0), 21, 189, 398, 31, "");
             c.fill(21, 189, 398, 31, 6, FIELD);
@@ -259,6 +277,7 @@ impl Ui {
                         } else {
                             2
                         },
+                        self.phase(Parent(i)),
                     );
                     self.ico(c, &a, 65, y + 4, 29);
                     c.label(
@@ -312,15 +331,15 @@ impl Ui {
                 0x747478,
             );
         }
-        c.line(20, bottom, 420, bottom, 1., 0x96969c);
-        c.text("Выбрано", 20, bottom, 196, 59, 26, 700, WHITE, 0);
+        c.fill(14, bottom, 412, 59, 13, 0x41415c);
+        c.fill(15, bottom + 1, 410, 57, 12, 0x262636);
+        c.text("Выбрано", 28, bottom, 160, 59, 22, 600, WHITE, 0);
         let amount = if self.scan.is_some() {
             size(self.total().0)
         } else {
             "…".into()
         };
-        c.text(&amount, 210, bottom, 210, 59, 28, 700, WHITE, DT_RIGHT);
-        c.line(20, bottom + 59, 420, bottom + 59, 1., 0x96969c);
+        c.text(&amount, 189, bottom, 222, 59, 27, 700, LILAC, DT_RIGHT);
         for (i, (s, on)) in [
             ("Уведомления", self.pref.notify),
             ("Подтверждать удаление", self.pref.confirm),
@@ -332,7 +351,7 @@ impl Ui {
             let y = bottom + 70 + i as i32 * 37;
             self.hit(c, Switch(i), 14, y, 411, 36, "");
             c.label(s, 20, y, 335, 36, 17, WHITE);
-            c.switch(369, y + 6, *on);
+            c.switch(369, y + 6, *on, self.phase(Switch(i)));
         }
     }
     pub fn paint(&mut self, c: &mut Canvas) {
@@ -460,7 +479,7 @@ impl Ui {
                 }
                 c.label("Название", 23, 227, 380, 27, 14, SOFT);
                 self.hit(c, Sub, 18, 294, 400, 33, "");
-                c.check(24, 300, self.draft.recursive as u8);
+                c.check(24, 300, self.draft.recursive as u8, self.phase(Sub));
                 c.label("Включать подпапки", 58, 294, 345, 33, 16, WHITE);
                 c.text(
                     "Незнакомое приложение может не восстановить",
@@ -583,7 +602,7 @@ impl Ui {
                     let n = *n;
                     let y = 106 + 77 * j;
                     self.hit(c, Use(i), 16, y, 407, 74, "");
-                    c.check(22, y + 7, 0);
+                    c.check(22, y + 7, 0, 1.);
                     c.label(
                         &format!("Папка кэша рядом с данными   ·   {}", size(n)),
                         53,
@@ -634,7 +653,23 @@ impl Ui {
                     DT_RIGHT,
                 );
                 self.button(c, Back, 20, h - 57, 187, "Отмена", false);
-                self.button(c, Delete, 217, h - 57, 203, "Удалить файлы", true);
+                let hot = self.hover == Some(Delete) || self.focus == Some(Delete);
+                let y = h - 57;
+                let ink = if hot { 0x260d12 } else { 0xffa5aa };
+                self.hit(c, Delete, 217, y, 203, 35, "");
+                c.fill(
+                    219,
+                    y + 2,
+                    199,
+                    31,
+                    15,
+                    if hot { 0xff7c84 } else { 0x48262e },
+                );
+                let lid = y + if hot { 8 } else { 11 };
+                c.fill(251, lid, 14, 2, 1, ink);
+                c.fill(255, lid - 2, 6, 2, 1, ink);
+                c.fill(253, y + 14, 10, 11, 2, ink);
+                c.text("Удалить файлы", 273, y, 138, 35, 15, 600, ink, 0);
             }
             ResultPage => {
                 c.fill(22, 79, 396, h - 165, 6, FIELD);
