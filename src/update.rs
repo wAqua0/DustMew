@@ -7,8 +7,8 @@ use windows_sys::Win32::{
 };
 use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 
-pub const BUILD: u32 = 1;
-const REMOTE: &str = "https://github.com/woqua-bublik/Slate.git";
+pub const BUILD: u32 = 2;
+const REMOTE: &str = "https://github.com/wAqua0/Slate.git";
 const ACCESS: &str = "Проверьте сеть и доступ GitHub к Slate.";
 const INVALID: &str = "Не удалось проверить сборку.";
 const SAVE: &str = "Нет доступа к папке Slate.exe.";

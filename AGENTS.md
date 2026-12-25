@@ -1,6 +1,6 @@
 # Slate
 
-Keep `woqua-bublik/Slate` private unless the owner explicitly requests a visibility change.
+Keep `wAqua0/Slate` private unless the owner explicitly requests a visibility change.
 
 Keep the current version for routine changes. At least every 10 commits since the last version review, review the changes and commit summaries together. Choose the appropriate release version, check the package, lockfile, manifest, README, binary path and checksum, and record the version and any summary corrections in the review commit. Include the current version in new commit summaries. Correct unpublished messages before pushing and preserve published history.
 
