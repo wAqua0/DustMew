@@ -181,6 +181,13 @@ impl Canvas {
         }
     }
     // Average small blocks of our own panel and interpolate them back to full size.
+    pub fn popup(&self, x: i32, y: i32, w: i32, h: i32, radius: i32, border: u32) -> RECT {
+        self.blur_panel();
+        self.fill(x, y, w, h, radius, border);
+        self.fill(x + 1, y + 1, w - 2, h - 2, radius - 1, BG);
+        self.rect(x, y, w, h)
+    }
+
     pub fn blur_panel(&self) {
         unsafe {
             let w = self.info.bmiHeader.biWidth;

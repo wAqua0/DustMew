@@ -333,6 +333,7 @@ impl Ui {
         self.main_view(c);
         self.hits.clear();
         c.blur_panel();
+        self.popup_bounds = Some(c.rect(SIDEBAR_X, 0, WIDTH - SIDEBAR_X, HEIGHT));
         c.fill(
             SIDEBAR_X,
             1,
@@ -584,9 +585,7 @@ impl Ui {
             0.
         };
         self.hits.clear();
-        c.blur_panel();
-        c.fill(25, 57, 350, 264, 18, 0x626273);
-        c.fill(26, 58, 348, 262, 17, BG);
+        self.popup_bounds = Some(c.popup(25, 57, 350, 264, 18, 0x626273));
         c.text("Обновления", 46, 73, 262, 34, 23, 700, WHITE, 0);
         self.hit(c, Back, 323, 73, 34, 34, "Назад");
         c.line(333, 83, 347, 97, 1.8, SOFT);
@@ -680,6 +679,7 @@ impl Ui {
         }
         if installing {
             self.hits.clear();
+            self.popup_bounds = None;
             c.blur_panel();
             c.fill(64, 117, 272, 144, 17, 0x626273);
             c.fill(65, 118, 270, 142, 16, BG);
@@ -708,7 +708,6 @@ impl Ui {
     }
 
     fn confirmation(&mut self, c: &mut Canvas, bin_only: bool) {
-        c.blur_panel();
         self.hits.clear();
         // Custom rules keep the scrollable text control so the full paths remain readable.
         let custom = !bin_only && self.custom_selected();
@@ -732,8 +731,7 @@ impl Ui {
         };
         self.limit = (count - 4).max(0);
         self.scroll = self.scroll.clamp(0, self.limit);
-        c.fill(25, 32 + inset, 350, 314 - 2 * inset, 18, 0x626273);
-        c.fill(26, 33 + inset, 348, 312 - 2 * inset, 17, BG);
+        self.popup_bounds = Some(c.popup(25, 32 + inset, 350, 314 - 2 * inset, 18, 0x626273));
         c.text("Подтверждение", 46, 44 + inset, 260, 37, 23, 700, WHITE, 0);
         c.label(
             if bin.is_some() {
@@ -813,6 +811,7 @@ impl Ui {
     pub fn paint(&mut self, c: &mut Canvas) {
         let h = HEIGHT;
         self.hits.clear();
+        self.popup_bounds = None;
         c.fill(0, 0, WIDTH, h, 0, 0x737378);
         c.fill(1, 1, WIDTH - 2, h - 2, 14, BG);
         if matches!(self.page, Main | Confirm { .. } | Updates | Installing) {

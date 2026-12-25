@@ -118,6 +118,9 @@ Click-Button $ui.Inventory
 Assert-Driver ($state.Checks[1].IsChecked -and $ui.Install.IsEnabled) 'Inventory lost selection'
 Click-Button $ui.Install
 Assert-Driver ($state.Pending.Count -eq 1 -and $state.Phase -eq 'confirm') 'Selection changed'
+Dismiss-DriverPopup
+Assert-Driver (!$state.Busy -and $ui.Main.IsEnabled -and $state.Checks[1].IsChecked) 'Click outside lost driver selection or started work'
+Click-Button $ui.Install
 Click-Button $ui.Cancel
 Assert-Driver (!$state.Busy -and $ui.Main.IsEnabled) 'Cancel started work'
 Click-Button $ui.All
@@ -125,7 +128,7 @@ Assert-Driver ($state.Pending.Count -eq 2) 'Install all'
 Click-Button $ui.Accept
 Finish-Work
 Assert-Driver ($state.Phase -eq 'restart' -and $ui.Status.Text -match '1.*1') 'Partial failure or restart prompt'
-Click-Button $ui.Cancel
+Dismiss-DriverPopup
 Assert-Driver ($ui.Prompt.Visibility -eq 'Collapsed' -and !$ui.Install.IsEnabled) 'Postpone or stale state'
 $state.Done=$false
 Show-Report

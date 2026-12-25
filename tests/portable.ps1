@@ -14,6 +14,9 @@ public static class SlateTest {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h,int msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h,int msg,IntPtr w,IntPtr l);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW",ExactSpelling=true)]
+    public static extern IntPtr SetText(IntPtr h,int msg,IntPtr w,string text);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect rect);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpi);
@@ -85,7 +88,8 @@ function Wait-EventLog([string]$match){
 }
 function Send-Slate([int]$msg,[int]$w,[int]$l){
     if(![SlateTest]::PostMessageW($hwnd,$msg,$w,$l)){throw 'Window closed'}
-    Start-Sleep -Milliseconds 170
+    # Allow for rendering both frames before the 140 ms page transition starts.
+    Start-Sleep -Milliseconds 230
 }
 function Get-PanelPoint([int]$x,[int]$y){
     $bounds=[SlateTest]::Bounds($hwnd)
@@ -121,6 +125,13 @@ function Open-Panel{
     if(![SlateTest]::IsWindowVisible($hwnd) -or [SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32768'))){throw 'Expected one Slate panel'}
 }
 function Invoke-Key([int]$k){Send-Slate 256 $k 0}
+function Assert-OutsideDismissal {
+    # WM_ACTIVATE / WA_INACTIVE, without sending a click to another application.
+    Send-Slate 6 0 0
+    Start-Sleep -Milliseconds 150
+    if([SlateTest]::IsWindowVisible($hwnd) -or $proc.HasExited){throw 'Outside click did not hide the tray panel'}
+    Open-Panel
+}
 function Exit-Tray{
     Open-Panel
     Invoke-Click 325 29
@@ -159,7 +170,8 @@ try{
     Save-Window 'settings'
     Invoke-Click 283 28
     Save-Window 'updates'
-    Invoke-Key 27
+    Invoke-Click 190 135
+    Invoke-Click 325 29
     Start-Sleep -Milliseconds 200
     $compact=[SlateTest]::Bounds($hwnd)
     $width=$compact.R-$compact.X
@@ -170,6 +182,8 @@ try{
     Invoke-Click 174 158
     if(Select-String -Path $log -Pattern '^confirm' -Quiet){throw 'Disabled bin offered deletion'}
     Invoke-Click 355 158
+    Assert-OutsideDismissal
+    if((Get-Content $config -Raw | ConvertFrom-Json).selected -notcontains 'system.bin'){throw 'Dismissal lost the category switch'}
     Save-Window 'recycle-bin'
     Wait-EventLog "^indicator $($auto+32638138+4096*$Files+64MB) "
     Invoke-Click 308 237
@@ -179,6 +193,10 @@ try{
     Invoke-Click 174 158
     Wait-EventLog "confirm $(64MB)"
     Save-Window 'recycle-confirm'
+    $enabled=Get-Content $config -Raw
+    Invoke-Click 355 65
+    if((Get-Content $config -Raw) -ne $enabled -or !(Test-Path "$data\recycle-bin.fixture")){throw 'Bin backdrop click reached the panel or deleted files'}
+    Invoke-Click 174 158
     Invoke-Key 13
     if(!(Test-Path "$data\recycle-bin.fixture")){throw 'Enter failed to cancel bin cleanup'}
     Invoke-Click 174 158
@@ -224,11 +242,15 @@ try{
     Invoke-Click 106 176
     Save-Window 'log-read-only'
     Invoke-Click 358 176
-    Invoke-Key 27
+    Invoke-Click 80 38
     Invoke-Click 100 218
     Save-Window 'log-files'
     Invoke-Click 358 176
     Save-Window 'log-delete'
+    Invoke-Click 88 60
+    Save-Window 'log-dismissed'
+    if(@(Get-ChildItem "$data\Local\Breeze\logs").Count -ne 2){throw 'Log backdrop click deleted a file'}
+    Invoke-Click 358 176
     Invoke-Key 13
     if(@(Get-ChildItem "$data\Local\Breeze\logs").Count -ne 2){throw 'Enter failed to cancel log deletion'}
     Invoke-Click 358 176
@@ -237,12 +259,16 @@ try{
     Invoke-Key 27
     Send-Slate 522 (-120*65536) 0
     Save-Window 'log-scrolled'
-    Invoke-Key 27
+    Invoke-Click 351 89
+    if((Get-Content $config -Raw | ConvertFrom-Json).log_alerts){throw 'Folder backdrop click toggled notifications'}
     Invoke-Click 119 174
     Save-Window 'log-archives'
     Invoke-Click 345 218
     Invoke-Click 345 260
     Save-Window 'log-opt-in'
+    Invoke-Click 35 48
+    if((Get-Content $config -Raw | ConvertFrom-Json).archives."$data\Local\Breeze\logs"){throw 'Backdrop click opted into archive deletion'}
+    Invoke-Click 345 260
     Invoke-Click 274 261
     if(!(Get-Content $config -Raw | ConvertFrom-Json).archives."$data\Local\Breeze\logs"){throw 'Wrong folder opted into archives'}
     Invoke-Key 27
@@ -285,7 +311,12 @@ try{
     Invoke-Click 96 128
     Start-Sleep -Milliseconds 300
     Invoke-Click 92 126
+    $nameEdit=[SlateTest]::GetDlgItem($hwnd,21)
+    if(!$nameEdit -or ![SlateTest]::SetText($nameEdit,12,0,'Fixture cache')){throw 'Could not edit rule name'}
     Save-Window 'setup-path'
+    Assert-OutsideDismissal
+    Save-Window 'setup-resumed'
+    if((Get-Content $config -Raw | ConvertFrom-Json).pinned.Count){throw 'Dismissal saved an unreviewed rule'}
     Invoke-Click 99 341
     Start-Sleep -Milliseconds 300
     Save-Window 'preview'
@@ -295,6 +326,7 @@ try{
     Start-Sleep -Milliseconds 550
     $prefs=Get-Content $config -Raw | ConvertFrom-Json
     if($prefs.pinned[0].name -ne 'Atlas'){throw 'Custom setup failed'}
+    if(@(Get-Content "$data\Local\Slate\rules.json" -Raw | ConvertFrom-Json)[0].name -ne 'Fixture cache'){throw 'Draft name lost on dismissal'}
     if(!(Test-Path "$data\Portable\Cache\sample.tmp")){throw 'Deleted on add'}
     Invoke-Click 369 29
     Invoke-Click 371 29

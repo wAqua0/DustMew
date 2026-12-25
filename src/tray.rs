@@ -205,6 +205,11 @@ impl Ui {
         }
         unsafe {
             let opening = IsWindowVisible(self.h) == 0;
+            let page = if page == Main {
+                self.resume_draft.take().unwrap_or(page)
+            } else {
+                page
+            };
             let reversing = self.closing() && self.page == page;
             self.hidden_before = opening || self.closing();
             if reversing {

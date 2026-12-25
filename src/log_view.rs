@@ -15,7 +15,6 @@ fn caption(paths: &Paths, dir: &Path) -> (String, &'static str) {
 impl Ui {
     pub fn log_overlay(&mut self, c: &mut Canvas) {
         self.hits.clear();
-        c.blur_panel();
         if matches!(self.page, LogDelete(_) | LogEnable(_)) {
             self.log_confirmation(c);
             return;
@@ -39,8 +38,7 @@ impl Ui {
             anchor
         };
         let start = if mode == List::Forget { top } else { top + 42 };
-        c.fill(13, top, 374, height + 42, 15, 0x555361);
-        c.fill(14, top + 1, 372, height + 40, 14, BG);
+        self.popup_bounds = Some(c.popup(13, top, 374, height + 42, 15, 0x555361));
         let count = if files {
             let folder = self.logs.current.as_ref().unwrap();
             let (title, _) = caption(&self.path, &folder.dir);
@@ -207,8 +205,7 @@ impl Ui {
                 "Включить",
             )
         };
-        c.fill(24, 76, 352, 226, 18, 0x565563);
-        c.fill(25, 77, 350, 224, 17, BG);
+        self.popup_bounds = Some(c.popup(24, 76, 352, 226, 18, 0x565563));
         c.label(title, 43, 90, 316, 34, 21, WHITE);
         c.text(
             &format!("{area}\\{name}"),

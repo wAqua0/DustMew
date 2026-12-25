@@ -86,7 +86,7 @@ $markup = @'
     </ScrollViewer>
    </DockPanel>
    <Grid Name="Prompt" Visibility="Collapsed" Background="#6419191D">
-    <Border Width="382" Padding="23" CornerRadius="16" Background="#282831" BorderBrush="#575566" BorderThickness="1" VerticalAlignment="Center">
+    <Border Name="QuestionCard" Width="382" Padding="23" CornerRadius="16" Background="#282831" BorderBrush="#575566" BorderThickness="1" VerticalAlignment="Center">
      <StackPanel>
       <TextBlock Name="Question" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
       <TextBlock Name="Notice" Margin="0,10,0,21" Foreground="#D5D4DF" FontSize="14" TextWrapping="Wrap"/>
@@ -232,9 +232,30 @@ function Show-Question($phase) {
 
 function Hide-Question {
     $ui.Prompt.Visibility = 'Collapsed'
+    $ui.Prompt.BeginAnimation([Windows.UIElement]::OpacityProperty,$null)
+    $ui.Prompt.IsEnabled = $true
     $ui.Main.Effect = $null
     $ui.Main.IsEnabled = $true
     $state.Phase = ''
+}
+
+function Dismiss-DriverPopup {
+    if ($state.Phase -eq 'installing' -or $state.Fading) { return }
+    $prompt = $ui.Prompt.Visibility -eq 'Visible'
+    if (!$win.IsVisible -or ![Windows.SystemParameters]::ClientAreaAnimation) {
+        if ($prompt) { Hide-Question } else { $win.Close() }
+        return
+    }
+    $state.Fading = $true
+    $target = if ($prompt) { $ui.Prompt } else { $win }
+    $target.IsEnabled = $false
+    $fade = [Windows.Media.Animation.DoubleAnimation]::new($target.Opacity,0,[timespan]::FromMilliseconds(120))
+    if ($prompt) {
+        $fade.Add_Completed({ Hide-Question; $state.Fading = $false })
+    } else {
+        $fade.Add_Completed({ $win.Close() })
+    }
+    $target.BeginAnimation([Windows.UIElement]::OpacityProperty,$fade)
 }
 
 function Start-DriverWork($install) {
@@ -302,7 +323,20 @@ function Update-DriverWork {
 
 $timer.Add_Tick({ Update-DriverWork })
 $ui.Heading.Add_MouseLeftButtonDown({ $win.DragMove() })
-$ui.Dismiss.Add_Click({ $win.Close() })
+$ui.Dismiss.Add_Click({ Dismiss-DriverPopup })
+$win.Add_PreviewMouseDown({
+    if ($ui.Prompt.IsVisible -and !$ui.QuestionCard.IsMouseOver) {
+        $_.Handled = $true
+        Dismiss-DriverPopup
+    }
+})
+$win.Add_Deactivated({
+    if ([Windows.Input.Mouse]::LeftButton -eq 'Pressed' -or
+        [Windows.Input.Mouse]::RightButton -eq 'Pressed' -or
+        [Windows.Input.Mouse]::MiddleButton -eq 'Pressed') {
+        Dismiss-DriverPopup
+    }
+})
 $ui.Inventory.Add_Click({
     $picked = @($state.Checks | Where-Object IsChecked | ForEach-Object { $_.Tag.Device.Key })
     $state.Inventory = !$state.Inventory
@@ -319,7 +353,7 @@ $ui.All.Add_Click({
     $state.Pending = @($state.Report.Updates)
     if ($state.Pending.Count) { Show-Question 'confirm' }
 })
-$ui.Cancel.Add_Click({ Hide-Question })
+$ui.Cancel.Add_Click({ Dismiss-DriverPopup })
 $ui.Accept.Add_Click({
     $phase = $state.Phase
     Hide-Question
@@ -331,7 +365,7 @@ $ui.Accept.Add_Click({
 })
 $win.Add_KeyDown({
     if ($_.Key -eq 'Escape') {
-        if ($ui.Prompt.IsVisible) { Hide-Question } else { $win.Close() }
+        Dismiss-DriverPopup
     }
 })
 $win.Add_Closing({

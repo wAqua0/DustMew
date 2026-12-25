@@ -126,7 +126,7 @@ impl Ui {
         if self.scene.is_some()
             && matches!(
                 msg,
-                WM_LBUTTONUP | WM_RBUTTONUP | WM_MOUSEWHEEL | WM_KEYDOWN
+                WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_MOUSEWHEEL | WM_KEYDOWN
             )
         {
             if self.closing() {
@@ -135,7 +135,7 @@ impl Ui {
             // A click on a moving row must not activate a different target after layout.
             let moving = self.moving_target((l >> 16) as i16 as i32);
             self.finish_scene();
-            if moving && matches!(msg, WM_LBUTTONUP | WM_RBUTTONUP) {
+            if moving && matches!(msg, WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP) {
                 return Some(0);
             }
         }
@@ -219,6 +219,24 @@ impl Ui {
                 }
             }
             WM_ERASEBKGND => return Some(1),
+            WM_ACTIVATE
+                if w as u16 == WA_INACTIVE as u16
+                    && IsWindowVisible(h) != 0
+                    && IsWindowEnabled(h) != 0
+                    && !self.closing()
+                    && self.page != Page::Installing
+                    && (l == 0 || GetAncestor(l as HWND, GA_ROOTOWNER) != h) =>
+            {
+                // Preserve unfinished rules without committing or enabling them.
+                if matches!(self.page, Page::Setup | Page::Preview | Page::Suggest) {
+                    self.resume_draft = Some(self.page);
+                    if matches!(self.busy, "Поиск папок" | "Просмотр") {
+                        self.cancel.store(true, Ordering::Relaxed);
+                    }
+                }
+                self.tip("");
+                self.hide();
+            }
             WM_CLOSE => self.act(Action::Close),
             WM_DESTROY => self.destroy(),
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
@@ -231,17 +249,23 @@ impl Ui {
                 }
             }
             WM_COMMAND if (w >> 16) == EN_CHANGE as usize => self.changed(l as HWND),
-            WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => {
+            WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP => {
                 let pt = POINT {
                     x: l as i16 as i32,
                     y: (l >> 16) as i16 as i32,
                 };
-                if msg == WM_LBUTTONUP
-                    && self.page == Page::Settings
-                    && pt.x < draw::px(view::SIDEBAR_X, self.scale)
+                if msg != WM_MOUSEMOVE
+                    && self
+                        .popup_bounds
+                        .as_ref()
+                        .is_some_and(|rect| PtInRect(rect, pt) == 0)
                 {
+                    self.tip("");
                     self.back();
                     return Some(0);
+                }
+                if msg == WM_MBUTTONUP {
+                    return None;
                 }
                 let hit = self.hits.iter().find(|r| PtInRect(&r.rect, pt) != 0);
                 let a = hit.map(|it| it.action);
@@ -500,6 +524,8 @@ pub unsafe fn run() {
         scale: 1.,
         origin: POINT::default(),
         hidden_before: false,
+        popup_bounds: None,
+        resume_draft: None,
         hits: vec![],
         focus: None,
         focus_edge: 0,

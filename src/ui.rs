@@ -132,6 +132,8 @@ pub struct Ui {
     pub scale: f32,
     pub origin: POINT,
     pub hidden_before: bool,
+    pub popup_bounds: Option<RECT>,
+    pub resume_draft: Option<Page>,
     pub hits: Vec<Hit>,
     pub focus: Option<Action>,
     pub focus_edge: i32,
@@ -428,6 +430,7 @@ impl Ui {
             _ => 0,
         };
         self.page = page;
+        self.popup_bounds = None;
         self.bell_started = None;
         self.transition = None;
         self.focus = matches!(page, Confirm { .. } | LogDelete(_) | LogEnable(_)).then_some(Back);
