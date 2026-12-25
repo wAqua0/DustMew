@@ -1,6 +1,7 @@
 {
   "version": "1.2.0",
-  "build": 4,
-  "notes": "Новое написание имени DustMew\nОбновления из wAqua0/DustMew",
-  "sha256": "BF4BC72168EFC66829E02B00B0F3594A792D3F4276E3D6B293AC82D924BD01C4"
+  "build": 5,
+  "notes": "Версии для Windows x64 и ARM64\nОбновления учитывают тип процессора",
+  "sha256": "D18DCD2E86C88E555050228509CBF79D2DBEB316328C88F26144CBBC1AAF2CB1",
+  "sha256_arm64": "4D28027C900E955546322AAF8970E9E0AE266243F9BD6196401BBB20A8B0EFE9"
 }

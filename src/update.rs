@@ -7,7 +7,11 @@ use windows_sys::Win32::{
 };
 use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 
-pub const BUILD: u32 = 4;
+pub const BUILD: u32 = 5;
+#[cfg(target_arch = "aarch64")]
+const EXECUTABLE: &str = "DustMew.arm64.exe";
+#[cfg(target_arch = "x86_64")]
+const EXECUTABLE: &str = "DustMew.exe";
 const REMOTE: &str = "https://github.com/wAqua0/DustMew.git";
 const ACCESS: &str = "Проверьте сеть и доступ GitHub к DustMew.";
 const INVALID: &str = "Не удалось проверить сборку.";
@@ -19,6 +23,7 @@ pub struct Release {
     pub version: String,
     pub build: u32,
     pub notes: String,
+    #[cfg_attr(target_arch = "aarch64", serde(rename = "sha256_arm64"))]
     sha256: String,
 }
 fn version(s: &str) -> Result<[u32; 3]> {
@@ -29,6 +34,24 @@ fn version(s: &str) -> Result<[u32; 3]> {
         .and_then(|v| v.try_into().ok())
         .ok_or(INVALID)
 }
+fn matches_architecture(bytes: &[u8]) -> bool {
+    use windows_sys::Win32::System::SystemInformation::{
+        IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
+    };
+    let Some(offset) = bytes.get(60..64) else {
+        return false;
+    };
+    let start = u32::from_le_bytes(offset.try_into().unwrap()) as usize;
+    let expected = if cfg!(target_arch = "aarch64") {
+        IMAGE_FILE_MACHINE_ARM64
+    } else {
+        IMAGE_FILE_MACHINE_AMD64
+    };
+    bytes.starts_with(b"MZ")
+        && bytes.get(start..start + 6).is_some_and(|pe| {
+            pe.starts_with(b"PE\0\0") && u16::from_le_bytes([pe[4], pe[5]]) == expected
+        })
+}
 impl Release {
     fn newer(&self) -> Result<bool> {
         if self.sha256.len() != 64 || !self.sha256.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -38,7 +61,7 @@ impl Release {
     }
     fn verify(&self, bytes: &[u8]) -> Result<()> {
         let mut hash = [0u8; 32];
-        if !bytes.starts_with(b"MZ")
+        if !matches_architecture(bytes)
             || bytes.len() > 64 * 1024 * 1024
             || unsafe {
                 BCryptHash(
@@ -127,7 +150,7 @@ impl Snapshot {
     }
     fn download(&self, release: &Release) -> Result<Vec<u8>> {
         version(&release.version)?;
-        let file = format!("HEAD:release/{}/DustMew.exe", release.version);
+        let file = format!("HEAD:release/{}/{EXECUTABLE}", release.version);
         self.run(&["cat-file", "blob", &file])
     }
 }
@@ -306,13 +329,28 @@ mod regression {
     }
 
     #[test]
+    fn reject_other_architecture_and_short_headers() {
+        let mut bytes = fs::read(std::env::current_exe().unwrap()).unwrap();
+        assert!(matches_architecture(&bytes));
+        let pe = u32::from_le_bytes(bytes[60..64].try_into().unwrap()) as usize;
+        assert!(!matches_architecture(&bytes[..pe + 5]));
+        let other: u16 = if cfg!(target_arch = "aarch64") {
+            0x8664
+        } else {
+            0xaa64
+        };
+        bytes[pe + 4..pe + 6].copy_from_slice(&other.to_le_bytes());
+        assert!(!matches_architecture(&bytes));
+        assert!(!matches_architecture(&[]));
+    }
+
+    #[test]
     fn damaged_update_preserves_original() {
         let exe = std::env::temp_dir().join(format!("unmodified-{}.exe", scanner::unique()));
         fs::write(&exe, b"old").unwrap();
-        assert_eq!(
-            replace(&exe, b"MZ damaged download", &sample()),
-            Err(INVALID)
-        );
+        let mut damaged = fs::read(std::env::current_exe().unwrap()).unwrap();
+        damaged.push(0);
+        assert_eq!(replace(&exe, &damaged, &sample()), Err(INVALID));
         assert_eq!(fs::read(&exe).unwrap(), b"old");
     }
     #[test]

@@ -2,7 +2,7 @@
 autotests = false
 name = "dustmew"
 version = "1.2.0"
-description = "A little tray cat for Windows that finds app caches and lets you review what to clear."
+description = "A little cat that helps you free up space on your Windows PC."
 edition = "2021"
 
 [dependencies]

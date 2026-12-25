@@ -3,9 +3,17 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/mark.rs");
     let dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=assets/slate.manifest");
-    let manifest = std::env::current_dir()
-        .unwrap()
-        .join("assets/slate.manifest");
+    let (arch, filename) = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "x86_64" => ("amd64", "DustMew.exe"),
+        "aarch64" => ("arm64", "DustMew.arm64.exe"),
+        other => panic!("Unsupported Windows architecture: {other}"),
+    };
+    let manifest = dir.join("DustMew.manifest");
+    fs::write(
+        &manifest,
+        include_str!("assets/slate.manifest").replace("amd64", arch),
+    )
+    .unwrap();
     let mut rc = format!(
         "1 24 \"{}\"\n",
         manifest.display().to_string().replace('\\', "/")
@@ -24,7 +32,7 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "DustMew - Windows tray cleaner\0"
             VALUE "FileVersion", "{version}\0"
-            VALUE "OriginalFilename", "DustMew.exe\0"
+            VALUE "OriginalFilename", "{filename}\0"
             VALUE "ProductName", "DustMew\0"
             VALUE "ProductVersion", "{version}\0"
         END
