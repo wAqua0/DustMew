@@ -292,8 +292,7 @@ impl Ui {
             DONE => self.finish(),
             OPEN => self.show(Page::Main),
             ICON => match l as u32 {
-                WM_LBUTTONUP | WM_LBUTTONDBLCLK => self.show(Page::Main),
-                WM_RBUTTONUP => self.menu(),
+                WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONUP => self.show(Page::Main),
                 NIN_BALLOONUSERCLICK if self.cleanup_balloon => self.show(Page::ResultPage),
                 _ => (),
             },

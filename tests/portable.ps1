@@ -105,16 +105,18 @@ function Save-Window([string]$name,[IntPtr]$handle=$hwnd){
     $bitmap.Save((Join-Path $PWD "screenshots\$name.png"),[Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
 }
-function Open-Menu{
+function Open-Panel{
     Send-Slate 32769 1 517
-    $script:menu=[SlateTest]::Find($proc.Id,'#32768')
-    if(!$menu){throw 'No popup menu'}
+    Start-Sleep -Milliseconds 180
+    if(![SlateTest]::IsWindowVisible($hwnd) -or [SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32768'))){throw 'Expected one Slate panel'}
 }
 function Invoke-Key([int]$k){Send-Slate 256 $k 0}
 function Exit-Tray{
-    Open-Menu
-    Invoke-Key 38
-    Invoke-Key 13
+    Open-Panel
+    $scale=([int](Get-Content "$data\dpi"))/96
+    Invoke-Click (325*$scale) (29*$scale)
+    Start-Sleep -Milliseconds 180
+    Invoke-Click (115*$scale) (345*$scale)
     if(!$proc.WaitForExit(3500)){throw 'Failed tray exit'}
     if($proc.ExitCode -ne 0){throw "Exit code $($proc.ExitCode)"}
 }
@@ -160,19 +162,19 @@ try{
     Start-Sleep -Milliseconds 180
     if(!(Test-Path "$data\Local\Temp\recent.tmp")){throw 'Default action did not cancel'}
     Invoke-Click 324 29
+    Save-Window 'options'
+    Invoke-Click 100 292
     Save-Window 'icons'
-    Invoke-Key 27
-    Open-Menu
-    Save-Window 'tray' $menu
-    Invoke-Key 27
-    if([SlateTest]::IsWindowVisible($menu)){throw 'Menu did not close'}
+    Open-Panel
+    Save-Window 'tray'
     Assert-NoRowTooltip 174 79
     Invoke-Click 355 71
     Invoke-Click 355 106
     Invoke-Click 355 141
-    Open-Menu
-    Wait-EventLog "menu $($auto+117553125+25496497)"
+    Invoke-Click 308 230
+    Wait-EventLog "confirm $($auto+117553125+25496497)"
     Invoke-Key 27
+    Start-Sleep -Milliseconds 180
     Invoke-Click 174 177
     Save-Window 'apps'
     $collapsed=[SlateTest]::Bounds($hwnd)
@@ -221,18 +223,16 @@ try{
     $proc=Start-SlateTest
     Wait-EventLog 'total=20480'
     $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
-    Open-Menu
-    Invoke-Key 40
-    Invoke-Key 40
-    Invoke-Key 13
+    Open-Panel
+    Invoke-Click 308 230
+    Start-Sleep -Milliseconds 180
     Wait-EventLog 'confirm 20480'
     Save-Window 'confirm'
     Invoke-Key 27
     if(!(Test-Path "$data\Portable\Cache\sample.tmp")){throw 'Escape failed'}
-    Open-Menu
-    Invoke-Key 40
-    Invoke-Key 40
-    Invoke-Key 13
+    Open-Panel
+    Invoke-Click 308 230
+    Start-Sleep -Milliseconds 180
     Invoke-Click 271 312
     Wait-EventLog 'total=0 '
     if((Test-Path "$data\Portable\Cache\sample.tmp") -or !(Test-Path "$data\Portable\Cache\other.pdf") -or !(Test-Path "$data\Portable\Outside\keep.tmp")){throw 'Wrong deletion'}

@@ -138,66 +138,6 @@ impl Ui {
             }
         }
     }
-    pub fn menu(&mut self) {
-        let (bytes, n) = self.total();
-        let mut items = vec![
-            (
-                1,
-                if self.busy.is_empty() {
-                    "Проверить заново"
-                } else {
-                    "Остановить проверку"
-                }
-                .into(),
-                self.busy != "Очистка",
-            ),
-            (0, String::new(), false),
-        ];
-        if self.busy == "Очистка" {
-            items.push((6, "Остановить очистку".into(), true))
-        } else {
-            items.push((
-                2,
-                format!("Очистить…\t{}", size(bytes)),
-                n > 0 && self.busy.is_empty() && self.page != Confirm,
-            ))
-        }
-        items.push((3, "Настройки".into(), true));
-        items.push((7, "Драйвер NVIDIA…".into(), true));
-        items.push((8, "Журналы приложений…".into(), true));
-        let hangs = if self.pref.watch_hangs {
-            "Отключить проверку зависаний"
-        } else {
-            "Сообщать о зависаниях…"
-        };
-        items.push((9, hangs.into(), true));
-        if !self.result.is_empty() {
-            items.push((4, "Результат очистки".into(), true))
-        }
-        items.extend([(0, String::new(), false), (5, "Выход".into(), true)]);
-        self.path.trace(&format!("menu {bytes}"));
-        let cmd = popup(self.h, items);
-        match cmd {
-            1 if self.busy.is_empty() => {
-                if self.page != Confirm {
-                    self.refresh()
-                }
-            }
-            1 | 6 => self.cancel.store(true, Ordering::Relaxed),
-            2 => self.ask(),
-            3 => self.show(Main),
-            4 => self.show(ResultPage),
-            5 => self.exit(),
-            7 => self.driver_menu(),
-            8 => self.log_menu(),
-            9 => {
-                self.pref.watch_hangs = !self.pref.watch_hangs;
-                self.schedule_hangs();
-                self.save();
-            }
-            _ => (),
-        }
-    }
     pub fn confirm_action(&self, text: &str) -> bool {
         unsafe {
             MessageBoxW(

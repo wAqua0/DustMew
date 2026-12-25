@@ -8,6 +8,7 @@ use Page::*;
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum Page {
     Main,
+    Settings,
     Apps,
     Add,
     Installed,
@@ -22,6 +23,13 @@ pub enum Page {
 pub enum Action {
     Close,
     Back,
+    OpenSettings,
+    Rescan,
+    Driver,
+    Logs,
+    ToggleHangs,
+    LastResult,
+    Quit,
     Icons,
     Change(usize),
     Reset(usize),
@@ -504,6 +512,7 @@ impl Ui {
                 self.hidden_before = false;
                 self.hide()
             }
+            Palette | ResultPage => self.go(Settings),
             Preview | Suggest => self.go(Setup),
             Installed => self.go(Add),
             Add | Setup => {
@@ -523,6 +532,8 @@ impl Ui {
                 Close
                     | Stop
                     | Back
+                    | OpenSettings
+                    | Quit
                     | Icons
                     | Change(_)
                     | Reset(_)
@@ -545,6 +556,20 @@ impl Ui {
             Stop => {
                 self.cancel.store(true, Ordering::Relaxed);
             }
+            OpenSettings => self.go(Settings),
+            Rescan => {
+                self.go(Main);
+                self.refresh();
+            }
+            Driver => self.driver_menu(),
+            Logs => self.log_menu(),
+            ToggleHangs => {
+                self.pref.watch_hangs = !self.pref.watch_hangs;
+                self.schedule_hangs();
+                self.save();
+            }
+            LastResult => self.go(ResultPage),
+            Quit => self.exit(),
             Icons => self.go(Palette),
             Change(i) | Reset(i) => {
                 let dest = self.path.dir.join(format!("{i}.ico"));
@@ -754,7 +779,7 @@ impl Ui {
                 }
             }
         }
-        if self.motion && matches!(act, Category(_) | Switch(_) | Sub) {
+        if self.motion && matches!(act, Category(_) | Switch(_) | ToggleHangs | Sub) {
             self.transition = Some((act, Instant::now()));
         }
         self.redraw()

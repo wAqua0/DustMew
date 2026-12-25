@@ -170,14 +170,11 @@ impl Ui {
             c.loader(209, 29, seconds);
             c.label(self.busy, 226, 8, 78, 42, 14, LILAC);
         }
-        self.hit(c, Icons, 308, 10, 35, 36, "Значки в трее");
-        c.fill(314, 17, 22, 22, 11, WHITE);
-        c.fill(316, 19, 18, 18, 9, BG);
-        c.fill(325, 30, 12, 10, 5, BG);
-        c.line(325, 30, 334, 30, 1.8, WHITE);
-        c.line(325, 30, 327, 38, 1.8, WHITE);
-        for (x, y) in [(318, 25), (322, 21), (327, 21), (331, 25)] {
-            c.fill(x, y, 3, 3, 1, WHITE)
+        self.hit(c, OpenSettings, 308, 10, 35, 36, "Настройки");
+        for (x, y) in [(321, 21), (330, 28), (323, 35)] {
+            c.line(315, y, 336, y, 1.8, WHITE);
+            c.fill(x - 3, y - 3, 6, 6, 3, WHITE);
+            c.fill(x - 1, y - 1, 2, 2, 1, BG);
         }
         self.hit(c, Close, 354, 10, 34, 36, "Скрыть");
         c.line(364, 21, 378, 35, 1.9, WHITE);
@@ -192,7 +189,7 @@ impl Ui {
                 if self.busy == "Очистка" {
                     "Идёт очистка…"
                 } else if self.busy.is_empty() {
-                    "Повторите проверку из трея"
+                    "Повторите проверку в настройках"
                 } else {
                     "Проверка файлов…"
                 },
@@ -272,6 +269,55 @@ impl Ui {
             c.switch(330, y + 5, *on, self.phase(Switch(i)));
         }
     }
+    fn settings_view(&mut self, c: &mut Canvas) {
+        let idle = self.busy.is_empty();
+        let check = if idle {
+            "Проверить заново"
+        } else if self.busy == "Очистка" {
+            "Остановить очистку"
+        } else {
+            "Остановить проверку"
+        };
+        for (i, (action, title, enabled)) in [
+            (if idle { Rescan } else { Stop }, check, true),
+            (
+                LastResult,
+                "Результат очистки",
+                idle && !self.result.is_empty(),
+            ),
+            (Driver, "Драйвер NVIDIA", idle),
+            (Logs, "Журналы приложений", idle),
+            (ToggleHangs, "Сообщать о зависаниях", idle),
+            (Icons, "Значки в трее", true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 66 + i as i32 * 41;
+            if enabled {
+                self.hit(c, action, 14, y, 372, 40, "");
+            }
+            c.label(
+                title,
+                23,
+                y,
+                280,
+                40,
+                16,
+                if enabled { WHITE } else { 0x81818a },
+            );
+            if action == ToggleHangs {
+                c.switch(330, y + 8, self.pref.watch_hangs, self.phase(action));
+            } else if enabled {
+                c.line(366, y + 15, 371, y + 20, 1.7, LILAC);
+                c.line(371, y + 20, 366, y + 25, 1.7, LILAC);
+            }
+        }
+        c.line(22, 318, 378, 318, 1., 0x38383c);
+        self.hit(c, Quit, 14, 325, 372, 40, "");
+        c.label("Выйти из Slate", 23, 325, 260, 40, 16, SOFT);
+    }
+
     fn apps_view(&mut self, c: &mut Canvas) {
         self.hit(
             c,
@@ -489,6 +535,7 @@ impl Ui {
             return;
         }
         let title = match self.page {
+            Settings => "Настройки",
             Apps => "Кэш приложений",
             Add => "Добавить приложение",
             Installed => "Из установленных",
@@ -505,6 +552,7 @@ impl Ui {
         c.line(376, 23, 362, 37, 1.8, WHITE);
         c.line(22, 58, 378, 58, 1., 0x48484c);
         match self.page {
+            Settings => self.settings_view(c),
             Apps => self.apps_view(c),
             Add => {
                 for (i, (ext, s)) in [
