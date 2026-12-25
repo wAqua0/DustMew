@@ -10,4 +10,6 @@ For Slate changes the owner asks you to implement, verify the change, review the
 
 Keep local scan reports, machine inventories, screenshots of installed software, and temporary build files out of Git. For a release, include only the verified portable executable under `release/<version>/dist/Slate.exe`.
 
+For each new executable published to main, increment `BUILD` in `src/update.rs` before building. In the same commit, match `update.json` to the version, build number and verified executable SHA-256, summarize the changes in two short Russian lines and refresh the README checksum.
+
 Use disposable fixtures for cleanup tests. On the owner's PC use read-only inspection for real app checks. Do not clear real caches, change Windows startup, or close running programs during tests.

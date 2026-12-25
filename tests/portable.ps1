@@ -149,6 +149,10 @@ try{
     Start-Sleep -Milliseconds 350
     if(![SlateTest]::IsWindowVisible($hwnd)){throw 'Second launch failed'}
     Save-Window 'settings'
+    Invoke-Click 283 28
+    Save-Window 'updates'
+    Invoke-Key 27
+    Start-Sleep -Milliseconds 200
     $compact=[SlateTest]::Bounds($hwnd)
     $width=$compact.R-$compact.X
     $height=$compact.B-$compact.Y

@@ -161,16 +161,23 @@ impl Ui {
         c.logo();
         c.text("Slate", 73, 5, 165, 47, 30, 700, WHITE, 0);
         if self.busy.is_empty() {
-            c.text(&self.notice, 175, 8, 121, 42, 13, 400, MUTED, DT_RIGHT);
+            c.text(&self.notice, 154, 8, 102, 42, 13, 400, MUTED, DT_RIGHT);
         } else {
             let seconds = if self.motion {
                 self.busy_since.elapsed().as_secs_f32()
             } else {
                 0.
             };
-            c.loader(209, 29, seconds);
-            c.label(self.busy, 226, 8, 78, 42, 14, LILAC);
+            c.loader(170, 29, seconds);
+            c.label(self.busy, 186, 8, 77, 42, 14, LILAC);
         }
+        self.hit(c, Bell, 266, 10, 35, 36, "Обновления Slate");
+        c.bell(
+            283,
+            28,
+            self.updates.available().is_some(),
+            self.hover == Some(Bell) || self.focus == Some(Bell),
+        );
         self.hit(c, OpenSettings, 308, 10, 35, 36, "Настройки");
         for y in [21, 28, 35] {
             c.fill(315, y, 21, 2, 1, WHITE);
@@ -577,6 +584,151 @@ impl Ui {
             );
         }
     }
+    fn updates_view(&mut self, c: &mut Canvas) {
+        let installing = self.page == Installing;
+        let seconds = if self.motion {
+            self.updates
+                .since
+                .map_or(0., |start| start.elapsed().as_secs_f32())
+        } else {
+            0.
+        };
+        self.hits.clear();
+        c.blur_panel();
+        c.fill(25, 57, 350, 264, 18, 0x626273);
+        c.fill(26, 58, 348, 262, 17, BG);
+        c.text("Обновления", 46, 73, 262, 34, 23, 700, WHITE, 0);
+        self.hit(c, Back, 323, 73, 34, 34, "Назад");
+        c.line(333, 83, 347, 97, 1.8, SOFT);
+        c.line(347, 83, 333, 97, 1.8, SOFT);
+        c.text(
+            &format!(
+                "Slate {}   ·   Сборка {}",
+                env!("CARGO_PKG_VERSION"),
+                update::BUILD
+            ),
+            46,
+            109,
+            306,
+            24,
+            14,
+            400,
+            SOFT,
+            0,
+        );
+        c.line(46, 144, 354, 144, 1., 0x38383c);
+        if installing || self.updates.busy() {
+            c.loader(200, 191, seconds);
+            c.text(
+                "Проверяем обновления…",
+                44,
+                213,
+                312,
+                34,
+                16,
+                600,
+                LILAC,
+                DT_CENTER,
+            );
+        } else if let Some(release) = self.updates.available() {
+            c.label(
+                &format!("Slate {}   ·   Сборка {}", release.version, release.build),
+                46,
+                155,
+                308,
+                30,
+                18,
+                LILAC,
+            );
+            for (i, line) in release.notes.lines().take(2).enumerate() {
+                c.text(line, 46, 187 + i as i32 * 21, 308, 21, 14, 400, WHITE, 0);
+            }
+            if self.busy.is_empty() && self.driver.job.is_none() {
+                c.text(
+                    "После установки Slate откроется заново.",
+                    46,
+                    232,
+                    308,
+                    22,
+                    14,
+                    400,
+                    MUTED,
+                    0,
+                );
+                self.hit(c, InstallUpdate, 44, 260, 312, 42, "");
+                let hot = self.hover == Some(InstallUpdate) || self.focus == Some(InstallUpdate);
+                c.fill(46, 262, 308, 38, 10, if hot { 0xd5d6ff } else { LILAC });
+                c.text("Обновить сейчас", 46, 262, 308, 38, 16, 700, BG, DT_CENTER);
+            } else {
+                c.text(
+                    "Дождитесь окончания операции.",
+                    46,
+                    249,
+                    308,
+                    40,
+                    15,
+                    600,
+                    MUTED,
+                    DT_CENTER,
+                );
+            }
+        } else {
+            let error = self.updates.error;
+            c.label(
+                if error.is_some() {
+                    "Проверка не удалась"
+                } else {
+                    "Установлена последняя версия"
+                },
+                46,
+                164,
+                309,
+                32,
+                17,
+                if error.is_some() { 0xffa5aa } else { LILAC },
+            );
+            c.text(
+                error.unwrap_or("Новых сборок пока нет."),
+                46,
+                199,
+                310,
+                25,
+                14,
+                400,
+                SOFT,
+                0,
+            );
+            self.button(c, CheckUpdate, 44, 258, 312, "Проверить ещё раз", false);
+        }
+        if installing {
+            self.hits.clear();
+            c.blur_panel();
+            c.fill(64, 117, 272, 144, 17, 0x626273);
+            c.fill(65, 118, 270, 142, 16, BG);
+            c.loader(200, 147, seconds);
+            c.text(
+                "Обновление Slate",
+                82,
+                166,
+                236,
+                30,
+                18,
+                700,
+                WHITE,
+                DT_CENTER,
+            );
+            let label = match self.updates.step.load(Ordering::Relaxed) {
+                0 => "Загружаем сборку…",
+                1 => "Проверяем и устанавливаем…",
+                _ => "Перезапускаем Slate…",
+            };
+            c.text(label, 77, 196, 246, 24, 14, 400, SOFT, DT_CENTER);
+            c.fill(94, 231, 212, 4, 2, FIELD);
+            let offset = (78. * (1. - (seconds * 4.).cos())).round() as i32;
+            c.fill(94 + offset, 231, 56, 4, 2, LILAC);
+        }
+    }
+
     fn confirmation(&mut self, c: &mut Canvas) {
         c.blur_panel();
         self.hits.clear();
@@ -671,10 +823,12 @@ impl Ui {
         self.hits.clear();
         c.fill(0, 0, WIDTH, h, 0, 0x737378);
         c.fill(1, 1, WIDTH - 2, h - 2, 14, BG);
-        if matches!(self.page, Main | Confirm) {
+        if matches!(self.page, Main | Confirm | Updates | Installing) {
             self.main_view(c);
-            if self.page == Confirm {
-                self.confirmation(c);
+            match self.page {
+                Confirm => self.confirmation(c),
+                Updates | Installing => self.updates_view(c),
+                _ => (),
             }
             return;
         }

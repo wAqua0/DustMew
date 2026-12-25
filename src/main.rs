@@ -40,6 +40,7 @@ mod motion;
 mod nvidia;
 mod tray;
 mod ui;
+mod update;
 mod view;
 mod window;
 fn main() {

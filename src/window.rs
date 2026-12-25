@@ -188,7 +188,9 @@ impl Ui {
                         && IsWindowVisible(h) != 0
                         && (self.scene.is_some()
                             || self.transition.is_some()
-                            || self.page == Page::Main && !self.busy.is_empty())
+                            || self.page == Page::Main && !self.busy.is_empty()
+                            || matches!(self.page, Page::Updates | Page::Installing)
+                                && self.updates.busy())
                     {
                         // Relative waitable timer deadlines are negative, in 100 ns units.
                         let budget = 10_000_000 / i64::from(self.refresh_hz);
@@ -280,10 +282,11 @@ impl Ui {
                 }
                 2 if self.busy == "Очистка" => self.tray_update(None),
                 3 => self.tray_update(None),
-                6 => self.driver_tick(),
+                6 if self.page != Page::Installing => self.driver_tick(),
+                10 => self.update_tick(),
                 7 => self.log_tick(),
                 8 => self.archive_tick(),
-                9 => self.hang_tick(),
+                9 if self.page != Page::Installing => self.hang_tick(),
                 4 => {
                     KillTimer(h, 4);
                     self.finish()
@@ -447,6 +450,7 @@ pub unsafe fn run() {
         path,
         pref,
         driver: Default::default(),
+        updates: Default::default(),
         logs: Default::default(),
         hangs: Default::default(),
         cleanup_balloon: false,
@@ -567,11 +571,12 @@ pub unsafe fn run() {
     if !timer.is_null() {
         CloseHandle(timer);
     }
-    STATE.with(|s| {
-        s.borrow_mut().take();
-    });
+    let restart = STATE.with(|s| s.borrow_mut().take().and_then(|u| u.updates.restart));
     DestroyWindow(h);
     GdiplusShutdown(token);
     CoUninitialize();
     CloseHandle(mutex);
+    if let Some(paths) = restart {
+        update::relaunch(paths);
+    }
 }

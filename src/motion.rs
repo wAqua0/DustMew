@@ -375,7 +375,12 @@ impl Ui {
                 drawer.blend(c.dc, shift, 1.);
             } else if matches!(
                 (old.page, new.page),
-                (ui::Page::Main, ui::Page::Confirm) | (ui::Page::Confirm, ui::Page::Main)
+                (ui::Page::Main, ui::Page::Confirm)
+                    | (ui::Page::Confirm, ui::Page::Main)
+                    | (ui::Page::Main, ui::Page::Updates)
+                    | (ui::Page::Updates, ui::Page::Main)
+                    | (ui::Page::Updates, ui::Page::Installing)
+                    | (ui::Page::Installing, ui::Page::Updates)
             ) {
                 old.blend(c.dc, 0, 1.);
                 new.blend(c.dc, 0, t);

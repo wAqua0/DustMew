@@ -9,6 +9,8 @@ use Page::*;
 pub enum Page {
     Main,
     Settings,
+    Updates,
+    Installing,
     DriverPage,
     LogPage,
     Apps,
@@ -26,6 +28,9 @@ pub enum Action {
     Close,
     Back,
     OpenSettings,
+    Bell,
+    CheckUpdate,
+    InstallUpdate,
     Rescan,
     Driver,
     CheckDriver,
@@ -97,6 +102,7 @@ pub struct Ui {
     pub path: Paths,
     pub pref: Prefs,
     pub driver: nvidia::Driver,
+    pub updates: update::Updates,
     pub logs: logs::Monitor,
     pub hangs: hangs::Monitor,
     pub cleanup_balloon: bool,
@@ -516,6 +522,7 @@ impl Ui {
         }
         match self.page {
             Main => self.hide(),
+            Installing => return,
             Confirm | ResultPage if self.hidden_before => {
                 self.hidden_before = false;
                 self.hide()
@@ -534,6 +541,9 @@ impl Ui {
         }
     }
     pub fn act(&mut self, act: Action) {
+        if self.page == Installing {
+            return;
+        }
         if !self.busy.is_empty()
             && !matches!(
                 act,
@@ -541,6 +551,8 @@ impl Ui {
                     | Stop
                     | Back
                     | OpenSettings
+                    | Bell
+                    | CheckUpdate
                     | Quit
                     | Icons
                     | Change(_)
@@ -565,6 +577,14 @@ impl Ui {
                 self.cancel.store(true, Ordering::Relaxed);
             }
             OpenSettings => self.go(Settings),
+            Bell => {
+                if self.updates.available().is_none() {
+                    self.check_update();
+                }
+                self.go(Updates);
+            }
+            CheckUpdate => self.check_update(),
+            InstallUpdate => self.install_update(),
             Rescan => {
                 self.go(Main);
                 self.refresh();

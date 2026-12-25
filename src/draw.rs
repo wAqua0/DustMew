@@ -290,6 +290,46 @@ impl Canvas {
             if on { BG } else { 0xcacacf },
         );
     }
+    pub fn bell(&self, x: i32, y: i32, badge: bool, hot: bool) {
+        let color = if hot || badge { LILAC } else { WHITE };
+        let s = self.scale;
+        unsafe {
+            let mut pen = null_mut();
+            gp::GdipCreatePen1(0xff000000 | color, 1.8 * s, gp::UnitPixel, &mut pen);
+            gp::GdipDrawArc(
+                self.g,
+                pen,
+                (x - 7) as f32 * s,
+                (y - 9) as f32 * s,
+                14. * s,
+                14. * s,
+                180.,
+                180.,
+            );
+            gp::GdipDrawArc(
+                self.g,
+                pen,
+                (x - 3) as f32 * s,
+                (y + 4) as f32 * s,
+                6. * s,
+                6. * s,
+                15.,
+                150.,
+            );
+            gp::GdipDeletePen(pen);
+        }
+        for d in [-1, 1] {
+            self.line(x + 7 * d, y - 2, x + 7 * d, y + 2, 1.8, color);
+            self.line(x + 7 * d, y + 2, x + 10 * d, y + 6, 1.8, color);
+        }
+        self.line(x - 10, y + 6, x + 10, y + 6, 1.8, color);
+        self.fill(x - 1, y - 11, 2, 3, 1, color);
+        if badge {
+            self.fill(x + 3, y - 13, 11, 11, 5, BG);
+            self.fill(x + 5, y - 11, 7, 7, 3, LILAC);
+        }
+    }
+
     pub fn loader(&self, x: i32, y: i32, seconds: f32) {
         use std::f32::consts::FRAC_PI_4;
         for i in [0, 1] {

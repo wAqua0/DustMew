@@ -175,7 +175,7 @@ impl Ui {
         }
     }
     pub fn show(&mut self, page: ui::Page) {
-        if self.quit {
+        if self.quit || self.page == Installing {
             return;
         }
         unsafe {
