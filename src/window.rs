@@ -378,7 +378,7 @@ pub unsafe fn run() {
     let h = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_LAYERED,
         name.as_ptr(),
-        wide("Dustmew").as_ptr(),
+        wide("DustMew").as_ptr(),
         WS_POPUP | WS_CLIPCHILDREN,
         0,
         0,
@@ -434,8 +434,8 @@ pub unsafe fn run() {
     if fs::create_dir_all(&path.dir).is_err() {
         MessageBoxW(
             h,
-            wide("Не удалось создать папку настроек Dustmew.").as_ptr(),
-            wide("Dustmew").as_ptr(),
+            wide("Не удалось создать папку настроек DustMew.").as_ptr(),
+            wide("DustMew").as_ptr(),
             MB_OK,
         );
         return;

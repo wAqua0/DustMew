@@ -22,10 +22,10 @@ BEGIN
     BEGIN
         BLOCK "040904E4"
         BEGIN
-            VALUE "FileDescription", "Dustmew - Windows tray cleaner\0"
+            VALUE "FileDescription", "DustMew - Windows tray cleaner\0"
             VALUE "FileVersion", "{version}\0"
-            VALUE "OriginalFilename", "Dustmew.exe\0"
-            VALUE "ProductName", "Dustmew\0"
+            VALUE "OriginalFilename", "DustMew.exe\0"
+            VALUE "ProductName", "DustMew\0"
             VALUE "ProductVersion", "{version}\0"
         END
     END

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="200" viewBox="0 0 880 200" role="img" aria-labelledby="name">
-  <title id="name">Dustmew</title>
+  <title id="name">DustMew</title>
   <rect x="1" y="1" width="878" height="198" rx="32" fill="#19191f" stroke="#373644" stroke-width="2"/>
   <defs>
     <path id="glint" d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/>
@@ -20,5 +20,5 @@
     <use href="#glint" transform="translate(126 66) scale(.83)"/>
     <use href="#glint" transform="translate(765 73) scale(.85)"/>
   </g>
-  <text x="332" y="134" fill="#faf9ff" font-family="Segoe UI,DejaVu Sans,sans-serif" font-weight="700" font-size="94" letter-spacing="-3" textLength="370" lengthAdjust="spacingAndGlyphs">Dustmew</text>
+  <text x="332" y="134" fill="#faf9ff" font-family="Segoe UI,DejaVu Sans,sans-serif" font-weight="700" font-size="94" letter-spacing="-3" textLength="370" lengthAdjust="spacingAndGlyphs">DustMew</text>
 </svg>

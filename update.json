@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "build": 3,
-  "notes": "Slate теперь называется Dustmew\nНовый значок, настройки сохранены",
-  "sha256": "B5AFB443F1ABE1EE411DF233E87C07B245CA4780F27DF074519674233AC6861E"
+  "build": 4,
+  "notes": "Новое написание имени DustMew\nОбновления из wAqua0/DustMew",
+  "sha256": "BF4BC72168EFC66829E02B00B0F3594A792D3F4276E3D6B293AC82D924BD01C4"
 }

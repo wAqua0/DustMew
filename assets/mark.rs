@@ -1,4 +1,4 @@
-// Dustmew: two ears, a sleepy face and a four-point glint on a 32-unit grid.
+// DustMew: two ears, a sleepy face and a four-point glint on a 32-unit grid.
 fn pixel(x: f32, y: f32, state: u32) -> Option<[u32; 3]> {
     let lilac = [190, 185, 255];
     let ink = [36, 31, 59];

@@ -1,14 +1,14 @@
-# Dustmew
+# DustMew
 
-`wAqua0/Slate` is public. Keep this repository address stable for existing updaters.
+`wAqua0/DustMew` is public. Leave `wAqua0/Slate` available for the GitHub redirect from older update clients.
 
 Keep the current version for routine changes. At least every 10 commits since the last version review, review the changes and commit summaries together. Choose the appropriate release version, check the package, lockfile, manifest, README, binary path and checksum, and record the version and any summary corrections in the review commit. Include the current version in new commit summaries. Correct unpublished messages before pushing and preserve published history.
 
 Summarize each logical update in the GitHub commit history. State what was added, changed, or removed as applicable. Group related edits together and omit step-by-step activity logs.
 
-For Dustmew changes the owner asks you to implement, verify the change, review the staged diff, commit the relevant files and push to the tracked GitHub branch. Check that the remote contains the commit. Respect any request to keep a change local. Preserve unrelated edits and never force-push over remote work.
+For DustMew changes the owner asks you to implement, verify the change, review the staged diff, commit the relevant files and push to the tracked GitHub branch. Check that the remote contains the commit. Respect any request to keep a change local. Preserve unrelated edits and never force-push over remote work.
 
-Keep local scan reports, machine inventories, screenshots of installed software, and temporary build files out of Git. Publish the verified portable executable as `release/<version>/dist/Dustmew.exe` and the identical bytes as `Slate.exe` alongside it for old update clients. Keep the existing Slate preferences, Run value and single-instance ID compatible.
+Keep local scan reports, machine inventories, screenshots of installed software, and temporary build files out of Git. Publish the verified portable executable as `release/<version>/DustMew.exe` and the identical bytes in the legacy `dist/` subfolder as `Dustmew.exe` and `Slate.exe` for old update clients. Keep the existing Slate preferences, Run value and single-instance ID compatible.
 
 For each new executable published to main, increment `BUILD` in `src/update.rs` before building. In the same commit, match `update.json` to the version, build number and verified executable SHA-256, summarize the changes in two short Russian lines and refresh the README checksum.
 
