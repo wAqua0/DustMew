@@ -70,11 +70,16 @@ unsafe extern "system" fn collect(h: HWND, data: isize) -> i32 {
 enum Phase {
     Watching(Instant),
     Ignored,
-    Requested,
+    Requested(Instant),
+    Answered,
 }
 impl Phase {
     fn prompt(self, now: Instant) -> bool {
-        matches!(self, Self::Watching(since) if now.duration_since(since)>=Duration::from_secs(10))
+        match self {
+            Self::Watching(since) => now.duration_since(since) >= Duration::from_secs(10),
+            Self::Requested(since) => now.duration_since(since) >= Duration::from_secs(30),
+            Self::Ignored | Self::Answered => false,
+        }
     }
 }
 
@@ -83,6 +88,30 @@ pub struct Monitor(HashMap<Target, Phase>);
 
 fn still_hung(app: &Target) -> bool {
     unsafe { target(app.window as HWND).as_ref() == Some(app) }
+}
+
+fn restart_if_confirmed(
+    approved: bool,
+    check: impl FnOnce() -> bool,
+    restart: impl FnOnce() -> bool,
+) -> bool {
+    !approved || !check() || restart()
+}
+
+fn restart_windows() -> bool {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut system = [0; 1024];
+    let len = unsafe { GetSystemDirectoryW(system.as_mut_ptr(), system.len() as u32) } as usize;
+    if len == 0 || len >= system.len() {
+        return false;
+    }
+    // A nonzero shutdown timeout implicitly forces applications to close.
+    std::process::Command::new(PathBuf::from(from_wide(&system)).join("shutdown.exe"))
+        .args(["/r", "/t", "0"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 impl ui::Ui {
@@ -115,7 +144,7 @@ impl ui::Ui {
             if current.contains(app) {
                 return true;
             }
-            if matches!(phase, Phase::Requested) {
+            if matches!(phase, Phase::Requested(_) | Phase::Answered) {
                 let mut pid = 0;
                 unsafe {
                     GetWindowThreadProcessId(app.window as HWND, &mut pid);
@@ -139,10 +168,21 @@ impl ui::Ui {
             if !phase.prompt(now) {
                 continue;
             }
+            if matches!(phase, Phase::Requested(_)) {
+                *phase = Phase::Answered;
+                let approved=self.confirm_action(&format!(
+                    "{} по-прежнему не отвечает после запроса на закрытие.\n\nПерезагрузить компьютер сейчас? Сохраните работу во всех приложениях. Несохранённые данные могут быть потеряны.",
+                    app.name
+                ));
+                if !restart_if_confirmed(approved, || still_hung(&app), restart_windows) {
+                    self.warn("Windows не приняла запрос на перезагрузку.");
+                }
+                break;
+            }
             *phase = Phase::Ignored;
             if self.confirm_action(&format!("{} не отвечает.\n\nПопросить приложение закрыть это окно? Несохранённые данные могут быть потеряны.",app.name)) && still_hung(&app) {
                 if unsafe{PostMessageW(app.window as HWND,WM_CLOSE,0,0)}!=0 {
-                    self.hangs.0.insert(app,Phase::Requested);
+                    self.hangs.0.insert(app,Phase::Requested(Instant::now()));
                 } else {self.warn("Не удалось отправить запрос на закрытие.");}
             }
             break;
@@ -160,7 +200,29 @@ mod regression {
         assert!(!Phase::Watching(start).prompt(start + Duration::from_secs(9)));
         assert!(Phase::Watching(start).prompt(start + Duration::from_secs(10)));
         assert!(!Phase::Ignored.prompt(start + Duration::from_secs(90)));
-        assert!(!Phase::Requested.prompt(start + Duration::from_secs(1)));
+        assert!(!Phase::Requested(start).prompt(start + Duration::from_secs(1)));
+    }
+    #[test]
+    fn restart_requires_persistent_hang_and_second_consent() {
+        let start = Instant::now();
+        assert!(!Phase::Requested(start).prompt(start + Duration::from_secs(29)));
+        assert!(Phase::Requested(start).prompt(start + Duration::from_secs(30)));
+        assert!(!Phase::Answered.prompt(start + Duration::from_secs(90)));
+        for consent in [false, true] {
+            for hung in [false, true] {
+                let mut sent = false;
+                assert!(restart_if_confirmed(
+                    consent,
+                    || hung,
+                    || {
+                        sent = true;
+                        true
+                    }
+                ));
+                assert_eq!(sent, consent && hung);
+            }
+        }
+        assert!(!restart_if_confirmed(true, || true, || false));
     }
     #[test]
     #[ignore = "temporary off-screen window on an interactive desktop"]
@@ -224,7 +286,9 @@ mod regression {
             name: "test.exe".into(),
         };
         let mut monitor = Monitor::default();
-        monitor.0.insert(app.clone(), Phase::Requested);
+        monitor
+            .0
+            .insert(app.clone(), Phase::Requested(Instant::now()));
         assert!(!monitor.0.contains_key(&Target {
             created: 5,
             ..app.clone()
