@@ -340,15 +340,7 @@ impl Ui {
         );
         c.fill(SIDEBAR_X + 1, 1, WIDTH - SIDEBAR_X - 2, HEIGHT - 2, 14, BG);
         c.text("Настройки", 104, 10, 132, 42, 23, 700, WHITE, 0);
-        c.label("Тема", 239, 13, 40, 34, 14, SOFT);
-        for (white, x, color) in [(false, 280, LILAC), (true, 313, 0xffffff)] {
-            self.hit(c, Theme(white), x, 14, 32, 32, "");
-            c.fill(x + 6, 20, 20, 20, 10, color);
-            if white == self.pref.white_theme {
-                c.line(x + 11, 30, x + 15, 34, 2., BG);
-                c.line(x + 14, 34, x + 21, 26, 2., BG);
-            }
-        }
+        self.hit(c, OpenThemes, 245, 13, 100, 34, "");
         self.hit(c, Back, 352, 13, 34, 34, "Назад");
         c.line(362, 23, 376, 37, 1.8, WHITE);
         c.line(376, 23, 362, 37, 1.8, WHITE);
@@ -413,6 +405,34 @@ impl Ui {
         c.line(104, 338, 378, 338, 1., 0x38383c);
         self.hit(c, Quit, 93, 340, 293, 32, "");
         c.label("Выйти из RustMew", 104, 340, 260, 32, 16, SOFT);
+        let open = self.page == Themes;
+        if open {
+            self.hits.clear();
+            self.popup_bounds = Some(c.popup(155, 53, 188, 94, 13, c.tone(0x555361, 0x56565a)));
+            for (white, y, label, swatch) in [
+                (false, 60, "Сиреневая", LILAC),
+                (true, 101, "Белая", 0xffffff),
+            ] {
+                let selected = self.pref.white_theme == white;
+                if selected {
+                    c.fill(162, y, 174, 39, 7, c.tone(0x2d2d42, 0x333337));
+                }
+                self.hit(c, Theme(white), 162, y, 174, 39, "");
+                c.fill(174, y + 12, 15, 15, 7, swatch);
+                c.label(label, 200, y, 102, 39, 15, WHITE);
+                if selected {
+                    c.line(311, y + 19, 316, y + 24, 2., c.accent());
+                    c.line(315, y + 24, 324, y + 15, 2., c.accent());
+                }
+            }
+        }
+        let hot = open || self.hover == Some(OpenThemes) || self.focus == Some(OpenThemes);
+        c.fill(247, 15, 96, 30, 9, if hot { 0x414145 } else { FIELD });
+        c.fill(258, 24, 12, 12, 6, c.accent());
+        c.label("Тема", 278, 13, 40, 34, 15, WHITE);
+        let dy = if open { -2 } else { 2 };
+        c.line(321, 30 - dy, 326, 30 + dy, 1.6, SOFT);
+        c.line(326, 30 + dy, 331, 30 - dy, 1.6, SOFT);
     }
 
     fn logs_view(&mut self, c: &mut Canvas) {
@@ -865,7 +885,7 @@ impl Ui {
             }
             return;
         }
-        if self.page == Settings {
+        if matches!(self.page, Settings | Themes) {
             self.settings_view(c);
             return;
         }

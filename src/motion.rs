@@ -410,6 +410,8 @@ impl Ui {
             } else if matches!(
                 (old.page, new.page),
                 (ui::Page::Main, ui::Page::Confirm { .. })
+                    | (ui::Page::Settings, ui::Page::Themes)
+                    | (ui::Page::Themes, ui::Page::Settings)
                     | (ui::Page::LogFiles, ui::Page::LogDelete(_))
                     | (ui::Page::LogDelete(_), ui::Page::LogFiles)
                     | (ui::Page::LogFolders(_), ui::Page::LogEnable(_))

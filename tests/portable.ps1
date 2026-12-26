@@ -405,6 +405,14 @@ try{
     Invoke-Click 369 29
     Invoke-Click 325 29
     Invoke-Click 329 30
+    Save-Window 'theme-menu'
+    Invoke-Click 110 252
+    $unchanged=Get-Content $config -Raw | ConvertFrom-Json
+    if($unchanged.white_theme -or $unchanged.notify -ne $prefs.notify){throw 'Theme menu click reached settings'}
+    Invoke-Click 296 30
+    Invoke-Key 27
+    Invoke-Click 296 30
+    Invoke-Click 218 120
     Save-Window 'white-options'
     Invoke-Click 369 29
     Save-Window 'white-panel'
@@ -449,6 +457,9 @@ try{
     Save-Window 'white-restarted'
     Invoke-Click 324 29
     Invoke-Click 296 30
+    Save-Window 'theme-menu-white'
+    Invoke-Key 40
+    Invoke-Key 13
     Invoke-Click 369 29
     Save-Window 'purple-restored'
     if((Get-Content $config -Raw | ConvertFrom-Json).white_theme){throw 'Could not restore purple theme'}

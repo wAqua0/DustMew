@@ -9,6 +9,7 @@ use Page::*;
 pub enum Page {
     Main,
     Settings,
+    Themes,
     Updates,
     Installing,
     LogPage,
@@ -30,6 +31,7 @@ pub enum Action {
     Close,
     Back,
     OpenSettings,
+    OpenThemes,
     Bell,
     CheckUpdate,
     InstallUpdate,
@@ -585,7 +587,7 @@ impl Ui {
                 self.hidden_before = false;
                 self.hide()
             }
-            LogPage | ResultPage => self.go(Settings),
+            Themes | LogPage | ResultPage => self.go(Settings),
             LogFolders(_) => self.go(LogPage),
             LogFiles => self.go(LogFolders(logs::List::Review)),
             LogDelete(_) => self.go(LogFiles),
@@ -613,6 +615,7 @@ impl Ui {
                     | Stop
                     | Back
                     | OpenSettings
+                    | OpenThemes
                     | Bell
                     | CheckUpdate
                     | Quit
@@ -637,6 +640,7 @@ impl Ui {
                 self.cancel.store(true, Ordering::Relaxed);
             }
             OpenSettings => self.go(Settings),
+            OpenThemes => self.go(Themes),
             Bell => {
                 if self.updates.available().is_none() {
                     self.check_update();
@@ -667,6 +671,7 @@ impl Ui {
                     }
                     self.save();
                 }
+                self.go(Settings);
             }
             Quit => self.exit(),
             Switch(i) => {
