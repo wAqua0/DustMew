@@ -162,11 +162,16 @@ $driverEngine = {
         [pscustomobject]@{ Pc=$pc; Updates=$updates; Note=$note }
     }
 
-    function Send-Status($queue, $item, $text, $percent = -1) {
-        $queue.Enqueue([pscustomobject]@{ Key=$item.Device.Key; Text=$text; Percent=$percent })
+    function Send-Status($queue, $item, $text, $percent = -1, $activity = '', $detail = '') {
+        foreach ($target in $item) {
+            $queue.Enqueue([pscustomobject]@{
+                Key=$target.Device.Key; Name=$target.Device.Name; Text=$text
+                Percent=$percent; Activity=$activity; Detail=$detail
+            })
+        }
     }
 
-    function Save-AsusDriver($item, $dest, $queue) {
+    function Save-AsusDriver($item, $dest, $queue, $targets = $item) {
         $response = Open-AsusResponse ('https://dlcdnets.asus.com' + $item.Path)
         try {
             $size = $response.ContentLength
@@ -181,7 +186,8 @@ $driverEngine = {
                     $output.Write($buffer,0,$n)
                     $percent = [math]::Floor(100.0 * $output.Length / $size)
                     if ($last -ne $percent) {
-                        Send-Status $queue $item "Загрузка  $percent%" $percent
+                        $detail = '{0:N1} из {1:N1} МБ' -f ($output.Length / 1MB),($size / 1MB)
+                        Send-Status $queue $targets "Загрузка   $percent%" $percent 'download' $detail
                         $last = $percent
                     }
                 }
@@ -256,8 +262,7 @@ $driverEngine = {
         $result[$kind]++
         if ($retry) { $result.Retry += $item }
         Write-DriverEvent $item "$kind $message"
-        $percent = if ($kind -eq 'Completed') { 100 } else { 0 }
-        Send-Status $queue $item $message $percent
+        Send-Status $queue $item $message
     }
 
     function Set-DriverError($targets, $stage, $failure) {
@@ -306,7 +311,7 @@ $driverEngine = {
             }
             $stage = 'Запуск'
             foreach ($target in $targets) {
-                Send-Status $queue $target 'Установка'
+                Send-Status $queue $target 'Установка' -Activity 'busy'
                 Write-DriverEvent $target 'Запуск с запросом прав администратора (runas)'
             }
             $code = Start-AsusPackage $package.Path
@@ -321,6 +326,7 @@ $driverEngine = {
             if ($code -eq 1641) { $result.Restarting = $true }
             if ($code -eq 3010) { $result.Restart = $true }
             $stage = 'Проверка результата'
+            Send-Status $queue $targets $stage -Activity 'busy'
             $after = Get-Hardware
         } catch {
             Set-DriverError $targets $stage $_
@@ -369,10 +375,11 @@ $driverEngine = {
                     [void][IO.Directory]::CreateDirectory($dir)
                     foreach ($target in $group.Group) {
                         Write-DriverEvent $target "ASUS $($item.Path) SHA256=$($item.Hash)"
-                        Send-Status $queue $target 'Подключение к ASUS'
+                        Send-Status $queue $target 'Подключение к ASUS' -Activity 'busy'
                     }
-                    Save-AsusDriver $item $path $queue
+                    Save-AsusDriver $item $path $queue $group.Group
                     $stage = 'Проверка файла'
+                    Send-Status $queue $group.Group $stage -Activity 'busy'
                     $package.Lock = [IO.File]::Open($path,'Open','Read','Read')
                     Assert-AsusSignature $path $item.Hash
                     foreach ($target in $group.Group) {

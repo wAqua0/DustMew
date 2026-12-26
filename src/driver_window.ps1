@@ -7,6 +7,20 @@ $markup = @'
  Background="Transparent" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" Foreground="#F6F5FB"
  UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
  <Window.Resources>
+  <DataTemplate x:Key="DriverMeter">
+   <Border Width="156" Height="5" Margin="0,6,0,0" Background="#41404E" CornerRadius="2.5"
+           HorizontalAlignment="Right" Visibility="Collapsed">
+    <Border CornerRadius="2.5" HorizontalAlignment="Left">
+     <Border.Background>
+      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+       <GradientStop Color="#9489F5" Offset="0"/>
+       <GradientStop Color="#BDB6FF" Offset="0.76"/>
+       <GradientStop Color="#E1DDFF" Offset="1"/>
+      </LinearGradientBrush>
+     </Border.Background>
+    </Border>
+   </Border>
+  </DataTemplate>
   <Style TargetType="CheckBox">
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Width" Value="22"/>
@@ -162,6 +176,49 @@ function Show-CheckMotion($check) {
     $scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleYProperty,$pop)
 }
 
+function Set-DriverProgress($eventItem) {
+    $label = $state.Labels[$eventItem.Key]
+    $label.Text = $eventItem.Text
+    $track = $label.Tag
+    $fill = $track.Child
+    if ($fill.RenderTransform -is [Windows.Media.TranslateTransform]) {
+        if ($eventItem.Activity -eq 'busy') { return }
+        $fill.RenderTransform.BeginAnimation([Windows.Media.TranslateTransform]::XProperty,$null)
+    }
+    if (!$eventItem.Activity) {
+        $track.Visibility = 'Collapsed'
+        $fill.RenderTransform = [Windows.Media.Transform]::Identity
+        return
+    }
+    $track.Visibility = 'Visible'
+    $motion = [Windows.SystemParameters]::ClientAreaAnimation
+    if ($eventItem.Activity -eq 'busy') {
+        $fill.Width = 48
+        $fill.RenderTransform = [Windows.Media.TranslateTransform]::new()
+        if ($motion) {
+            $slide = [Windows.Media.Animation.DoubleAnimation]::new(0,($track.Width-$fill.Width),[timespan]::FromMilliseconds(740))
+            $slide.EasingFunction = [Windows.Media.Animation.SineEase]@{ EasingMode='EaseInOut' }
+            $slide.AutoReverse = $true
+            $slide.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+            $fill.RenderTransform.BeginAnimation([Windows.Media.TranslateTransform]::XProperty,$slide)
+        }
+        return
+    }
+    if ($fill.RenderTransform -isnot [Windows.Media.ScaleTransform]) {
+        $fill.Width = $track.Width
+        $fill.RenderTransform = [Windows.Media.ScaleTransform]::new(0,1)
+    }
+    $scale = $fill.RenderTransform
+    $from = $scale.ScaleX
+    $to = $eventItem.Percent / 100.0
+    $scale.ScaleX = $to
+    if ($motion) {
+        $grow = [Windows.Media.Animation.DoubleAnimation]::new($from,$to,[timespan]::FromMilliseconds(110))
+        $grow.FillBehavior = 'Stop'
+        $scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleXProperty,$grow)
+    }
+}
+
 function Add-DeviceRow($device, $offer) {
     $row = [Windows.Controls.Border]::new()
     $row.CornerRadius = 9
@@ -188,8 +245,16 @@ function Add-DeviceRow($device, $offer) {
     $status.Margin = '10,0,0,0'
     $status.Text = if ($offer) { 'Обновление' } else { 'Нет предложения' }
     if ($device.Missing) { $status.Text = 'Нет драйвера'; $status.Foreground = '#F9C68E' }
-    [Windows.Controls.DockPanel]::SetDock($status,'Right')
-    [void]$panel.Children.Add($status)
+    $activity = [Windows.Controls.StackPanel]::new()
+    $activity.VerticalAlignment = 'Center'
+    $status.HorizontalAlignment = 'Right'
+    [void]$activity.Children.Add($status)
+    if ($offer) {
+        $status.Tag = $win.Resources['DriverMeter'].LoadContent()
+        [void]$activity.Children.Add($status.Tag)
+    }
+    [Windows.Controls.DockPanel]::SetDock($activity,'Right')
+    [void]$panel.Children.Add($activity)
     $info = [Windows.Controls.StackPanel]::new()
     $title = [Windows.Controls.TextBlock]::new()
     $title.FontWeight = 'SemiBold'
@@ -293,12 +358,16 @@ function Start-DriverWork($install) {
     $state.Busy = $true
     $state.Queue = [Collections.Concurrent.ConcurrentQueue[object]]::new()
     $state.Worker = [powershell]::Create()
-    $ui.Progress.IsIndeterminate = $true
+    $ui.Progress.Visibility = if ($install) { 'Hidden' } else { 'Visible' }
+    $ui.Progress.IsIndeterminate = !$install
     $ui.Progress.Value = 0
     $state.Retry = @()
     $state.IsRetry = $install -and $state.Done
     if ($install) {
-        foreach ($check in $state.Checks) { $check.IsChecked = $state.Pending.Device.Key -contains $check.Tag.Device.Key }
+        foreach ($check in $state.Checks) {
+            $check.IsChecked = $state.Pending.Device.Key -contains $check.Tag.Device.Key
+            if ($check.IsChecked) { $state.Labels[$check.Tag.Device.Key].Text = 'В очереди' }
+        }
         $state.Phase = 'installing'
         $ui.Status.Text = 'Подготовка к установке…'
         $command = 'Install-DriverSelection $selection $queue'
@@ -323,12 +392,16 @@ function Start-DriverWork($install) {
 function Update-DriverWork {
     $finished = $state.Job.IsCompleted
     $eventItem = $null
+    # A fast download can cross many percentages between two dispatcher ticks.
+    $latest = @{}
     while ($state.Queue.TryDequeue([ref]$eventItem)) {
-        $state.Labels[$eventItem.Key].Text = $eventItem.Text
-        $ui.Progress.IsIndeterminate = $eventItem.Percent -lt 0
-        if ($eventItem.Percent -ge 0) { $ui.Progress.Value = $eventItem.Percent }
-        $target = $state.Pending | Where-Object { $_.Device.Key -eq $eventItem.Key } | Select-Object -First 1
-        $ui.Status.Text = "$($target.Device.Name)   ·   $($eventItem.Text)"
+        $latest[$eventItem.Key] = $eventItem
+        $lastEvent = $eventItem
+    }
+    if ($latest.Count) {
+        foreach ($change in $latest.Values) { Set-DriverProgress $change }
+        $detail = if ($lastEvent.Detail) { $lastEvent.Detail } else { $lastEvent.Text }
+        $ui.Status.Text = "$($lastEvent.Name)   ·   $detail"
     }
     if (!$finished) { return }
     $timer.Stop()
@@ -345,7 +418,6 @@ function Update-DriverWork {
             if ($state.IsRetry) { $ui.Status.Text = 'Повторная попытка. ' + $ui.Status.Text }
             $summary = $ui.Status.Text
             $ui.Status.Text += if ($result.Logged) { "`nЖурнал: %LOCALAPPDATA%\Slate\DriverLogs" } else { ' Не удалось сохранить журнал.' }
-            $ui.Progress.Value = if ($result.Failed -or $result.Pending) { 0 } else { 100 }
             if ($result.Restarting) { $ui.Status.Text += ' Перезагрузка уже началась.' }
             elseif ($result.Restart) { Show-Question 'restart' $summary }
             else { $state.Retry = $result.Retry }
@@ -355,6 +427,9 @@ function Update-DriverWork {
             Show-Report
         }
     } catch {
+        foreach ($check in $state.Checks) {
+            if ($check.IsChecked) { Set-DriverProgress @{ Key=$check.Tag.Device.Key; Text='Проверьте версию снова' } }
+        }
         $ui.Source.Text = 'Операция не завершена'
         $ui.Status.Text = 'Проверьте доступ к оборудованию и повторите проверку.'
     } finally { $state.Worker.Dispose(); Update-Buttons }

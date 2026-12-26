@@ -128,7 +128,7 @@ $driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::
     }
     function Save-AsusDriver($item,$dest,$queue) {
         [IO.File]::WriteAllText($dest,'fixture')
-        Send-Status $queue $item 'Half' 50
+        Send-Status $queue $item 'Half' 50 'download'
     }
     function Assert-AsusSignature($path,$hash) {
         if ($hash -eq ('B'*64)) { throw 'Signature rejected' }
@@ -147,6 +147,24 @@ foreach ($box in $state.Checks) {
     Assert-Driver ($bounds.Left+$bounds.Right -eq $tick.ActualWidth -and $bounds.Top+$bounds.Bottom -eq $tick.ActualHeight) 'Off-center checkmark'
 }
 Assert-Driver (!$ui.Install.IsEnabled) 'Empty selection allowed'
+& {
+    $state.Queue=[Collections.Concurrent.ConcurrentQueue[object]]::new()
+    $state.Job=@{IsCompleted=$false}
+    $meter=$state.Labels['one'].Tag
+    Send-Status $state.Queue $offers 'Connecting' -Activity 'busy'
+    Update-DriverWork
+    Assert-Driver ($meter.Visibility -eq 'Visible' -and $meter.Child.RenderTransform -is [Windows.Media.TranslateTransform]) 'No activity indicator'
+    Send-Status $state.Queue $offers '10%' 10 'download'
+    Send-Status $state.Queue $offers '60%' 60 'download' '6 / 10 MB'
+    Update-DriverWork
+    $target=$meter.Child.RenderTransform.GetAnimationBaseValue([Windows.Media.ScaleTransform]::ScaleXProperty)
+    Assert-Driver ($target -eq 0.6 -and $ui.Status.Text.EndsWith('6 / 10 MB') -and $state.Labels['two'].Text -eq '60%') 'Stale or incomplete shared download progress'
+    Send-Status $state.Queue $offers 'Installing' -Activity 'busy'
+    Update-DriverWork
+    Send-Status $state.Queue $offers 'Failed'
+    Update-DriverWork
+    Assert-Driver ($meter.Visibility -eq 'Collapsed' -and !$meter.Child.RenderTransform.HasAnimatedProperties) 'Animation outlived its operation'
+}
 $state.Checks[1].IsChecked=$true
 Update-Buttons
 Click-Button $ui.Inventory
