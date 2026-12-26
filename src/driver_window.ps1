@@ -267,7 +267,8 @@ function Add-DeviceRow($device, $offer) {
     $version = if ($device.Missing) { 'Отсутствует' } elseif ($device.Version) { $device.Version } else { 'Версия неизвестна' }
     $detail.Text = $version
     if ($offer) {
-        $detail.Text = "$version   →   $($offer.Version)     ·     ASUS"
+        $detail.Text = "$version   →   $($offer.Version)     ·     $($offer.Vendor)"
+        if ($offer.Wizard) { $detail.Text += ' (мастер установки)' }
         $state.Labels[$device.Key] = $status
     } elseif ($device.Missing) { $detail.Text = 'Нет подтверждённого пакета для установки' }
     [void]$info.Children.Add($title)
@@ -312,7 +313,7 @@ function Show-Question($phase, $summary = '') {
         $ui.Accept.Content = 'Перезагрузить'
     } else {
         $ui.Question.Text = if ($state.Done) { "Повторить установку ($($state.Pending.Count))?" } else { "Установить драйверы ($($state.Pending.Count))?" }
-        $ui.Notice.Text = 'Источник: ASUS. Windows запросит права администратора. Экран или сеть могут ненадолго отключиться.'
+        $ui.Notice.Text = "Источник: $($state.Pending[0].Vendor). Windows запросит права администратора. Экран или сеть могут ненадолго отключиться."
         if ($state.Done) { $ui.Notice.Text = ($state.Pending.Device.Name -join ', ') + '. ' + $ui.Notice.Text }
         $ui.Cancel.Content = 'Отмена'
         $ui.Accept.Content = 'Установить'

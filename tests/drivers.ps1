@@ -105,17 +105,81 @@ $rejected=$false
 try { Confirm-DriverTarget $offers[1] $pc } catch { $rejected=$true }
 Assert-Driver $rejected 'Hardware changed after scanning'
 $pc.Devices=@($device,$missing,$unknown)
-foreach ($uri in 'http://www.asus.com/','https://dlcdnets.asus.com.invalid/','https://www.asus.com:444/') {
+foreach ($uri in 'http://www.asus.com/','https://dlcdnets.asus.com.invalid/','https://www.asus.com:444/',
+    'https://download.lenovo.com.invalid/','http://download.lenovo.com/','https://download.lenovo.com@invalid.test/') {
     $rejected=$false
-    try { Open-AsusResponse $uri } catch { $rejected=$_.Exception.Message -eq 'Недопустимый источник.' }
-    Assert-Driver $rejected 'Non-ASUS URL accepted'
+    try { Open-DriverResponse $uri } catch { $rejected=$_.Exception.Message -eq 'Недопустимый источник.' }
+    Assert-Driver $rejected 'Unexpected driver source accepted'
 }
 $testFile = [IO.Path]::Combine([Environment]::SystemDirectory,'where.exe')
 foreach ($hash in ('0'*64),(Get-FileHash -LiteralPath $testFile).Hash) {
-    $rejected=$false
-    try { Assert-AsusSignature $testFile $hash } catch { $rejected=$true }
-    Assert-Driver $rejected 'Bad checksum or non-ASUS signature accepted'
+    foreach ($vendor in 'ASUS','Lenovo') {
+        $rejected=$false
+        try { Assert-DriverSignature $testFile $hash $vendor } catch { $rejected=$true }
+        Assert-Driver $rejected "Bad checksum or non-$vendor signature accepted"
+    }
 }
+
+$lenovo = [pscustomobject]@{
+    Maker='LENOVO'; Model='20W0CTO1WW'; Bios='N34ET01W'; X64=$true; Build=26100
+    Devices=@($device,$missing,$unknown)
+}
+$xml = @'
+<Package hide="False">
+  <Vendor>Lenovo</Vendor><PackageType type="2"/><Reboot type="3"/><DetectVersion type="Inf"/>
+  <Install type="cmd" rc="0,259,3010"><Cmdline id="EN">%PACKAGEPATH%\test.exe /verysilent /DIR=%PACKAGEPATH%\tmp</Cmdline></Install>
+  <DetectInstall><_Driver><HardwareID><![CDATA[PCI\VEN_1234&DEV_5678&SUBSYS_00001111]]></HardwareID>
+    <HardwareID>ACPI\TEST1234</HardwareID><Date>2025-05-01</Date><Version>1.0.0.10^</Version></_Driver></DetectInstall>
+  <Dependencies><And><_Bios><Level>*</Level><Level>N34ET*</Level></_Bios>
+    <Or><_PnPID><![CDATA[PCI\VEN_1234&DEV_5678&SUBSYS_00001111]]></_PnPID><_PnPID>ACPI\TEST1234</_PnPID></Or>
+    <Or><_OS><OS>WIN11</OS></_OS><And><_OS><OS>WIN10</OS></_OS><_WindowsBuildVersion><Version>19045^</Version></_WindowsBuildVersion>
+    <_CPUAddressWidth><AddressWidth>64</AddressWidth></_CPUAddressWidth></And></Or>
+  </And></Dependencies>
+  <Files><Installer><File><Name>test.exe</Name><CRC>HASH</CRC><Size>42</Size></File></Installer></Files>
+</Package>
+'@
+$xml=$xml.Replace('HASH','C'*64)
+$bytes=[Text.Encoding]::UTF8.GetBytes($xml)
+$entry=@{Location='https://download.lenovo.com/pccbbs/mobiles/test_2_.xml';Package=(Read-LenovoXml $bytes).Package}
+$lc=@{Model='20W0';OS='Win11';Packages=@($entry,$entry)}
+$lo=@(Find-LenovoDrivers $lenovo $lc)
+Assert-Driver ($lo.Count -eq 2 -and $lo[0].Device.Missing -and $lo[1].Vendor -eq 'Lenovo' -and !$lo[1].Wizard -and
+    $lo[1].Path -eq '/pccbbs/mobiles/test.exe' -and $lo[1].Version -eq [version]'1.0.0.10') 'Lenovo matching or deduplication'
+Confirm-DriverTarget $lo[1] $lenovo
+& {
+    function Get-Hardware { $lenovo }
+    function Get-LenovoCatalog { $lc }
+    $report=Get-DriverReport
+    Assert-Driver ($report.Note -match 'Lenovo.+20W0' -and $report.Updates.Count -eq 2) 'Lenovo catalog routing'
+}
+foreach ($case in @('Maker','Other'),@('Model','20W0OTHER'),@('Bios','OTHER'),@('X64',$false),@('Build',19045)) {
+    $changed=$lenovo.PSObject.Copy()
+    $changed.($case[0])=$case[1]
+    $rejected=$false
+    try { Confirm-DriverTarget $lo[1] $changed } catch { $rejected=$true }
+    Assert-Driver $rejected "Changed Lenovo target $($case[0])"
+}
+foreach ($case in @('N34ET','OTHER'),@('type="2"','type="4"'),@('type="3"','type="5"'),@('WIN11','WIN10'),
+    @('test.exe /verysilent','other.exe /verysilent'),@('test.exe','../test.exe'),@('_Bios','_Unknown'),
+    @('_PnPID','_Other'),@('<And>','<And><_Unknown/>'),@('1.0.0.10^','invalid')) {
+    $entry.Package=([xml]$xml.Replace($case[0],$case[1])).Package
+    Assert-Driver (@(Find-LenovoDrivers $lenovo $lc).Count -eq 0) "Invalid Lenovo metadata accepted $($case[0])"
+}
+$rejected=$false
+try { Read-LenovoXml $bytes ('0'*64) } catch { $rejected=$true }
+Assert-Driver $rejected 'Unverified Lenovo metadata accepted'
+$rejected=$false
+try { Read-LenovoXml ([Text.Encoding]::UTF8.GetBytes('<!DOCTYPE x><x/>')) } catch { $rejected=$true }
+Assert-Driver $rejected 'DTD accepted'
+$desktopXml=$xml.Replace('%PACKAGEPATH%\test.exe /verysilent /DIR=%PACKAGEPATH%\tmp','%PACKAGEPATH%\driversetup.exe /verysilent')
+$entry.Package=([xml]$desktopXml.Replace('<Files>','<ManualInstall><Cmdline id="EN">%PACKAGEPATH%\driversetup.exe</Cmdline></ManualInstall><ExtractCommand>test.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"</ExtractCommand><Files>')).Package
+$lc.OS='Win10'
+$lenovo.Build=19044
+Assert-Driver (@(Find-LenovoDrivers $lenovo $lc).Count -eq 0) 'Lenovo minimum Windows build'
+$lenovo.Build=19045
+$wizardOffers=@(Find-LenovoDrivers $lenovo $lc)
+Assert-Driver ($wizardOffers.Count -eq 2 -and $wizardOffers[0].Wizard) 'Lenovo desktop wizard'
+$lenovo.Build=26100
 
 # The worker sees only fixture devices and a fake installer. No network, elevation or restart.
 $driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::NewLine + {
@@ -126,14 +190,14 @@ $driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::
             X64=$true; Build=26100; Devices=@($selection | ForEach-Object { $_.Device })
         }
     }
-    function Save-AsusDriver($item,$dest,$queue) {
+    function Save-Driver($item,$dest,$queue) {
         [IO.File]::WriteAllText($dest,'fixture')
         Send-Status $queue $item 'Half' 50 'download'
     }
-    function Assert-AsusSignature($path,$hash) {
+    function Assert-DriverSignature($path,$hash) {
         if ($hash -eq ('B'*64)) { throw 'Signature rejected' }
     }
-    function Start-AsusPackage($path) { return 3010 }
+    function Start-DriverPackage($path) { return 3010 }
 }.ToString())
 $state.Report=[pscustomobject]@{Pc=$pc;Updates=$offers;Note='Fixture'}
 Show-Report
@@ -194,7 +258,7 @@ Assert-Driver ($state.Phase -eq '' -and $ui.Status.Text -match '0.*1') 'Restart 
 Assert-Driver (!$ui.Install.IsEnabled -and $state.Labels['two'].Text -match 'Signature rejected') 'Unsafe retry or hidden failure'
 
 # A zero exit without a changed version must allow a confirmed retry, never a reboot.
-$driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::NewLine + 'function Start-AsusPackage($path) { return 0 }')
+$driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::NewLine + 'function Start-DriverPackage($path) { return 0 }')
 $state.Done=$false
 Show-Report
 Click-Button $ui.All
@@ -228,15 +292,15 @@ function Get-Hardware {
     })
     return $snapshot
 }
-function Save-AsusDriver($item,$dest,$queue) {
+function Save-Driver($item,$dest,$queue) {
     if ($sim.Launches -or $sim.FailDownload) { throw [Net.WebException]::new('Offline') }
     $sim.Downloads++
     [IO.File]::WriteAllText($dest,'fixture')
 }
-function Assert-AsusSignature($path,$hash) {
+function Assert-DriverSignature($path,$hash) {
     if ([IO.File]::ReadAllText($path) -ne 'fixture') { throw 'Fixture mismatch' }
 }
-function Start-AsusPackage($path) {
+function Start-DriverPackage($path) {
     if ($sim.Denied) { throw [ComponentModel.Win32Exception]::new($sim.Denied) }
     $sim.Launches++
     if ($targets.Device.Key -contains 'one') { $sim.Updated += @('one') }
@@ -248,6 +312,13 @@ function Invoke-Simulation($targets) {
     $sim.Downloads=0
     $q=[Collections.Concurrent.ConcurrentQueue[object]]::new()
     Install-DriverSelection $targets $q
+}
+& {
+    $pc=$lenovo
+    $sim.Exit=259
+    $run=Invoke-Simulation $lo
+    Assert-Driver ($run.Completed -eq 1 -and $run.Failed -eq 1 -and !$run.Restart -and $sim.Launches -eq 1) 'Lenovo requires post-install version check'
+    $sim.Exit=0
 }
 $run=Invoke-Simulation @($offers[1],$offers[0])
 Assert-Driver ($sim.Downloads -eq 2 -and $sim.Launches -eq 2) 'Network needed after first installer launch'
