@@ -24,7 +24,6 @@ pub enum Page {
     Suggest,
     Confirm { bin_only: bool },
     ResultPage,
-    Palette,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
@@ -51,9 +50,6 @@ pub enum Action {
     ToggleHangs,
     LastResult,
     Quit,
-    Icons,
-    Change(usize),
-    Reset(usize),
     Category(usize),
     ShowApps,
     Expand(usize),
@@ -583,7 +579,7 @@ impl Ui {
                 self.hidden_before = false;
                 self.hide()
             }
-            LogPage | Palette | ResultPage => self.go(Settings),
+            LogPage | ResultPage => self.go(Settings),
             LogFolders(_) => self.go(LogPage),
             LogFiles => self.go(LogFolders(logs::List::Review)),
             LogDelete(_) => self.go(LogFiles),
@@ -614,9 +610,6 @@ impl Ui {
                     | Bell
                     | CheckUpdate
                     | Quit
-                    | Icons
-                    | Change(_)
-                    | Reset(_)
                     | Switch(_)
                     | Category(_)
                     | ShowApps
@@ -660,19 +653,6 @@ impl Ui {
             }
             LastResult => self.go(ResultPage),
             Quit => self.exit(),
-            Icons => self.go(Palette),
-            Change(i) | Reset(i) => {
-                let dest = self.path.dir.join(format!("{i}.ico"));
-                if matches!(act, Reset(_)) {
-                    let _ = fs::remove_file(dest);
-                } else if let Some(p) = unsafe { discovery::pick(self.h, "ico") } {
-                    if fs::copy(p, dest).is_err() {
-                        self.warn("Не удалось сохранить значок.")
-                    }
-                }
-                self.reload_icon(i);
-                self.tray_update(None)
-            }
             Switch(i) => {
                 match i {
                     0 => {

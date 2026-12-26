@@ -238,10 +238,10 @@ try{
     Start-Sleep -Milliseconds 180
     Invoke-Click 324 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click 118 168
+    Invoke-Click 118 188
     # The fixture cannot launch the separate hardware scanner.
     if([SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32770'))){throw 'Unexpected driver dialog'}
-    Invoke-Click 118 208
+    Invoke-Click 118 237
     Save-Window 'logs'
     Invoke-Click 351 89
     if(!(Get-Content $config -Raw | ConvertFrom-Json).log_alerts){throw 'Missing log switch'}
@@ -294,8 +294,10 @@ try{
     Invoke-Key 27
     Invoke-Click 369 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click 100 292
-    Save-Window 'icons'
+    Invoke-Click 355 286
+    if(!(Get-Content $config -Raw | ConvertFrom-Json).watch_hangs){throw 'Last settings row did not enable hang alerts'}
+    Invoke-Click 355 286
+    if((Get-Content $config -Raw | ConvertFrom-Json).watch_hangs){throw 'Could not disable hang alerts'}
     Open-Panel
     Save-Window 'tray'
     Assert-NoRowTooltip 174 79
@@ -381,7 +383,7 @@ try{
     }
     Open-Panel
     Invoke-Click 324 29
-    Invoke-Click 118 208
+    Invoke-Click 118 237
     Invoke-Click 119 130
     Save-Window 'log-restarted'
     Invoke-Click 345 176
@@ -407,7 +409,7 @@ try{
     Open-Panel
     Invoke-Click 324 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click 118 126
+    Invoke-Click 118 139
     Save-Window 'cleanup-result'
     if((Test-Path "$data\Portable\Cache\sample.tmp") -or !(Test-Path "$data\Portable\Cache\other.pdf") -or !(Test-Path "$data\Portable\Outside\keep.tmp")){throw 'Wrong deletion'}
     Exit-Tray

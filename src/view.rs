@@ -366,12 +366,11 @@ impl Ui {
             (Driver, "Драйверы", idle && self.driver.is_none()),
             (Logs, "Журналы приложений", idle),
             (ToggleHangs, "Сообщать о зависаниях", idle),
-            (Icons, "Значки в трее", true),
         ]
         .into_iter()
         .enumerate()
         {
-            let y = 66 + i as i32 * 41;
+            let y = 70 + i as i32 * 49;
             if enabled {
                 self.hit(c, action, 93, y, 293, 40, "");
             }
@@ -838,7 +837,6 @@ impl Ui {
             Preview => "Просмотр файлов",
             Suggest => "Найденные папки",
             ResultPage => "Результат очистки",
-            Palette => "Значки в трее",
             _ => "",
         };
         c.text(title, 22, 10, 329, 42, 23, 700, WHITE, 0);
@@ -863,31 +861,6 @@ impl Ui {
                 .enumerate()
                 {
                     self.button(c, Pick(ext), 22, 76 + i as i32 * 46, 356, s, false)
-                }
-            }
-            Palette => {
-                c.text(
-                    "Выберите значок, чтобы заменить его файлом ICO.",
-                    22,
-                    70,
-                    356,
-                    30,
-                    14,
-                    400,
-                    SOFT,
-                    0,
-                );
-                for (i, s) in ["Чисто", "Есть файлы"].iter().enumerate() {
-                    let y = 113 + 56 * i as i32;
-                    let custom = self.path.dir.join(format!("{i}.ico")).is_file();
-                    self.hit(c, Change(i), 15, y, if custom { 247 } else { 370 }, 48, "");
-                    c.icon(self.tray[i], 24, y + 9, 30);
-                    c.label(s, 66, y, 160, 48, 16, WHITE);
-                    if custom {
-                        self.button(c, Reset(i), 267, y + 6, 113, "Сбросить", false);
-                    } else {
-                        c.text("Выбрать…", 264, y, 110, 48, 15, 600, LILAC, DT_RIGHT);
-                    }
                 }
             }
             Installed => {
