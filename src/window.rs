@@ -202,7 +202,7 @@ impl Ui {
                         && (self.scene.is_some()
                             || self.bell_started.is_some()
                             || self.transition.is_some()
-                            || self.page == Page::Main && !self.busy.is_empty()
+                            || self.page == Page::Main && self.show_header_progress()
                             || matches!(self.page, Page::Updates | Page::Installing)
                                 && self.updates.busy())
                     {

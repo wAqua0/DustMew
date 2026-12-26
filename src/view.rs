@@ -217,12 +217,15 @@ impl Ui {
         }
         rows
     }
+    pub fn show_header_progress(&self) -> bool {
+        !self.busy.is_empty() && (self.busy != "Проверка" || self.scan.is_some())
+    }
     fn main_view(&mut self, c: &mut Canvas) {
         c.logo();
         c.text("RustMew", 57, 5, 124, 47, 23, 700, WHITE, 0);
         if self.busy.is_empty() {
             c.text(&self.notice, 171, 8, 90, 42, 12, 400, MUTED, DT_RIGHT);
-        } else {
+        } else if self.show_header_progress() {
             let seconds = if self.motion {
                 self.busy_since.elapsed().as_secs_f32()
             } else {
