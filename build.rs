@@ -44,14 +44,16 @@ BEGIN
 END
 "#
     ));
-    for state in 0..3 {
-        let path = dir.join(format!("dustmew{state}.ico"));
-        fs::write(&path, mark::icon(state)).unwrap();
-        rc.push_str(&format!(
-            "{} ICON \"{}\"\n",
-            101 + state,
-            path.display().to_string().replace('\\', "/")
-        ));
+    for (base, white) in [(101, false), (106, true)] {
+        for state in 0..3 {
+            let id = base + state;
+            let path = dir.join(format!("dustmew{id}.ico"));
+            fs::write(&path, mark::icon(state, white)).unwrap();
+            rc.push_str(&format!(
+                "{id} ICON \"{}\"\n",
+                path.display().to_string().replace('\\', "/")
+            ));
+        }
     }
     for (id, name) in [(104, "gradle"), (105, "firefox")] {
         println!("cargo:rerun-if-changed=assets/{name}.ico");

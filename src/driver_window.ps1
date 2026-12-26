@@ -124,6 +124,12 @@ $markup = @'
  </Border>
 </Window>
 '@
+if ($whiteTheme) {
+    $markup = $markup -replace '#(B9BAFF|BDB6FF|BBB4FB|CBC5FF|BAB1FF|F2F1FF)', '#FFFFFF'
+    $markup = $markup.Replace('#9489F5','#A9A9AF').Replace('#E1DDFF','#E6E6E9')
+    $markup = $markup.Replace('#252532','#28282C').Replace('#201D31','#18181A')
+    $markup = $markup.Replace('#282831','#29292C').Replace('#575566','#58585C')
+}
 $win = [Windows.Markup.XamlReader]::Parse($markup)
 $win.MaxHeight = [System.Windows.SystemParameters]::WorkArea.Height
 $win.MaxWidth = [System.Windows.SystemParameters]::WorkArea.Width
@@ -248,7 +254,7 @@ function Add-DeviceRow($device, $offer) {
     }
     $status = [Windows.Controls.TextBlock]::new()
     $status.VerticalAlignment = 'Center'
-    $status.Foreground = '#C4BBFF'
+    $status.Foreground = if ($whiteTheme) { '#FFFFFF' } else { '#C4BBFF' }
     $status.MaxWidth = 205
     $status.TextWrapping = 'Wrap'
     $status.Margin = '10,0,0,0'

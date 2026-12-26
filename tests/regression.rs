@@ -32,7 +32,7 @@ fn tray_indicator_preserves_icon_and_transparency() {
         let bitmap = CreateCompatibleBitmap(screen, 32, 32);
         let old = SelectObject(dc, bitmap);
         for rgb in [0x49df94, 0xffd447, 0xff5366] {
-            let icon = draw::tray_icon(base, rgb);
+            let icon = draw::tray_icon(base, rgb, false);
             assert!(!icon.is_null());
             for background in [WHITENESS, BLACKNESS] {
                 let render = |h| {
@@ -46,6 +46,23 @@ fn tray_indicator_preserves_icon_and_transparency() {
                 assert_eq!(marked[2].swap_bytes() >> 8, rgb);
             }
             DestroyIcon(icon);
+        }
+        let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null());
+        for (white, fur) in [(false, 0xbeb9ff), (true, 0xffffff)] {
+            for state in 0..3 {
+                let id = draw::cat_base(white) + state;
+                let cat = LoadImageW(module, id as _, IMAGE_ICON, 32, 32, 0);
+                assert!(!cat.is_null());
+                let icon = draw::tray_icon(cat, 0x49df94, white);
+                assert_ne!(
+                    DrawIconEx(dc, 0, 0, icon, 32, 32, 0, null_mut(), DI_NORMAL),
+                    0
+                );
+                assert_eq!(GetPixel(dc, 12, 14).swap_bytes() >> 8, fur);
+                assert_eq!(GetPixel(dc, 25, 24).swap_bytes() >> 8, 0x49df94);
+                DestroyIcon(icon);
+                DestroyIcon(cat);
+            }
         }
         SelectObject(dc, old);
         DeleteObject(bitmap);

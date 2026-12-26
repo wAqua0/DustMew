@@ -48,6 +48,7 @@ pub enum Action {
     LogUp,
     LogDown,
     ToggleHangs,
+    Theme(bool),
     LastResult,
     Quit,
     Category(usize),
@@ -616,6 +617,7 @@ impl Ui {
                     | CheckUpdate
                     | Quit
                     | Switch(_)
+                    | Theme(_)
                     | Category(_)
                     | ShowApps
                     | Expand(_)
@@ -657,6 +659,15 @@ impl Ui {
                 self.save();
             }
             LastResult => self.go(ResultPage),
+            Theme(white) => {
+                if self.pref.white_theme != white {
+                    self.pref.white_theme = white;
+                    for i in 0..self.tray.len() {
+                        self.reload_icon(i);
+                    }
+                    self.save();
+                }
+            }
             Quit => self.exit(),
             Switch(i) => {
                 match i {

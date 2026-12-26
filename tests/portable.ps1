@@ -133,6 +133,16 @@ function Save-Window([string]$name,[IntPtr]$handle=$hwnd){
     $g.ReleaseHdc($dc)
     $g.Dispose()
     if(!$success){throw "PrintWindow failed: $name"}
+    if($name -in 'settings','white-panel','white-restarted','purple-restored'){
+        $white=$name.StartsWith('white-')
+        $fur=if($white){0xffffff}else{0xbeb9ff}
+        $accent=if($white){0xffffff}else{0xb9baff}
+        $s=$width/400
+        foreach($sample in @(30,25,$fur),@(26,183,$accent),@(359,65,$accent)){
+            $x,$y,$expected=$sample
+            if(($bitmap.GetPixel([int]($x*$s),[int]($y*$s)).ToArgb() -band 0xffffff) -ne $expected){throw "Wrong theme in $name at $x,$y"}
+        }
+    }
     # Check the outline, gap and center in both states at the current Windows scale.
     $scale=$width/400
     $samples=@(switch($name){
@@ -393,6 +403,13 @@ try{
     if(@(Get-Content "$data\Local\Slate\rules.json" -Raw | ConvertFrom-Json)[0].name -ne 'Fixture cache'){throw 'Draft name lost on dismissal'}
     if(!(Test-Path "$data\Portable\Cache\sample.tmp")){throw 'Deleted on add'}
     Invoke-Click 369 29
+    Invoke-Click 325 29
+    Invoke-Click 329 30
+    Save-Window 'white-options'
+    Invoke-Click 369 29
+    Save-Window 'white-panel'
+    $prefs=Get-Content $config -Raw | ConvertFrom-Json
+    if(!$prefs.white_theme){throw 'White theme was not saved'}
     Invoke-Click 371 29
     if([SlateTest]::IsWindowVisible($hwnd) -or $proc.HasExited){throw 'Hide failed'}
     Open-ExitMenu
@@ -429,6 +446,12 @@ try{
         if([SlateTest]::IsWindowVisible($hwnd)){throw 'Tray scan opened the panel'}
     }
     Open-Panel
+    Save-Window 'white-restarted'
+    Invoke-Click 324 29
+    Invoke-Click 296 30
+    Invoke-Click 369 29
+    Save-Window 'purple-restored'
+    if((Get-Content $config -Raw | ConvertFrom-Json).white_theme){throw 'Could not restore purple theme'}
     Invoke-Click 324 29
     Invoke-Click 118 177
     Invoke-Click 119 130

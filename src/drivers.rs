@@ -9,7 +9,7 @@ const ENGINE: &str = include_str!("drivers.ps1");
 const WINDOW: &str = include_str!("driver_window.ps1");
 
 // Only the embedded scripts go to PowerShell. No user or catalog data enters the command line.
-fn launch(action: &str) -> io::Result<bool> {
+fn launch(action: &str, white: bool) -> io::Result<bool> {
     let mut system = [0; 1024];
     let len = unsafe { GetSystemDirectoryW(system.as_mut_ptr(), system.len() as u32) } as usize;
     if len == 0 || len >= system.len() {
@@ -24,7 +24,10 @@ fn launch(action: &str) -> io::Result<bool> {
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::piped())
         .spawn()?;
-    let written = writeln!(child.stdin.take().unwrap(), "{ENGINE}\n{WINDOW}\n{action}");
+    let written = writeln!(
+        child.stdin.take().unwrap(),
+        "$whiteTheme = ${white}\n{ENGINE}\n{WINDOW}\n{action}"
+    );
     let status = child.wait()?;
     Ok(written.is_ok() && status.success())
 }
@@ -34,8 +37,9 @@ impl ui::Ui {
         if self.path.fixture || self.driver.is_some() || !self.busy.is_empty() {
             return;
         }
-        self.driver = Some(std::thread::spawn(|| {
-            launch("[void]$win.ShowDialog()").unwrap_or(false)
+        let white = self.pref.white_theme;
+        self.driver = Some(std::thread::spawn(move || {
+            launch("[void]$win.ShowDialog()", white).unwrap_or(false)
         }));
         unsafe {
             SetTimer(self.h, 6, 300, None);
@@ -60,5 +64,13 @@ impl ui::Ui {
 
 #[test]
 fn driver_workflow_with_fixtures() {
-    assert!(launch(include_str!("../tests/drivers.ps1")).unwrap());
+    assert!(launch(include_str!("../tests/drivers.ps1"), false).unwrap());
+}
+
+#[test]
+fn white_driver_theme() {
+    assert!(launch(
+        "if ($ui.Install.Background.Color.ToString() -ne '#FFFFFFFF' -or $markup -match '#B9BAFF') { exit 1 }",
+        true,
+    ).unwrap());
 }

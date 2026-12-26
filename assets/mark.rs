@@ -1,7 +1,7 @@
 // DustMew: two ears, a sleepy face and a four-point glint on a 32-unit grid.
-fn pixel(x: f32, y: f32, state: u32) -> Option<[u32; 3]> {
-    let lilac = [190, 185, 255];
-    let ink = [36, 31, 59];
+fn pixel(x: f32, y: f32, state: u32, white: bool) -> Option<[u32; 3]> {
+    let fur = if white { [255; 3] } else { [190, 185, 255] };
+    let ink = if white { [24, 24, 26] } else { [36, 31, 59] };
     let u = (x - 14.).abs();
     let circle = |a: f32, b: f32, r: f32| (x - a).powi(2) + (y - b).powi(2) < r * r;
     if state == 1 && circle(25., 24., 6.) {
@@ -13,7 +13,7 @@ fn pixel(x: f32, y: f32, state: u32) -> Option<[u32; 3]> {
     }
     let glint = ((x - 26.5).abs() / 5.).sqrt() + ((y - 5.5).abs() / 5.5).sqrt();
     if glint < 1. {
-        return Some(lilac);
+        return Some(fur);
     }
     let cheek = (u / 13.).powi(2) + ((y - 19.) / 10.5).powi(2) <= 1.;
     let ear = y >= 4.5 && y <= 18. && u >= 14.5 - y && u <= 9.5 + (y - 4.5) * 0.24;
@@ -31,10 +31,10 @@ fn pixel(x: f32, y: f32, state: u32) -> Option<[u32; 3]> {
         blink
     };
     let mouth = u < 3.3 && (y - 23. + (u - 1.6).powi(2) * 0.5).abs() < 0.85;
-    Some(if eyes || mouth { ink } else { lilac })
+    Some(if eyes || mouth { ink } else { fur })
 }
 
-pub fn icon(state: u32) -> Vec<u8> {
+pub fn icon(state: u32, white: bool) -> Vec<u8> {
     let sizes = [16u32, 20, 24, 32, 40, 48, 64];
     let mut header = vec![0, 0, 1, 0, sizes.len() as u8, 0];
     let mut images = vec![];
@@ -50,7 +50,7 @@ pub fn icon(state: u32) -> Vec<u8> {
                 for i in 0..64 {
                     let x = (col as f32 + (i % 8) as f32 / 8.) * 32. / n as f32;
                     let y = (row as f32 + (i / 8) as f32 / 8.) * 32. / n as f32;
-                    if let Some(color) = pixel(x, y, state) {
+                    if let Some(color) = pixel(x, y, state, white) {
                         count += 1;
                         for k in 0..3 {
                             rgb[k] += color[k];

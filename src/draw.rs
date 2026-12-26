@@ -6,6 +6,13 @@ pub const MUTED: u32 = 0xa9a9af;
 pub const BG: u32 = 0x18181a;
 pub const FIELD: u32 = 0x29292c;
 pub const LILAC: u32 = 0xb9baff;
+pub fn cat_base(white: bool) -> usize {
+    if white {
+        106
+    } else {
+        101
+    }
+}
 pub fn bgr(c: u32) -> u32 {
     (c & 255) << 16 | (c & 0xff00) | c >> 16
 }
@@ -31,6 +38,7 @@ pub unsafe fn font(s: f32, sz: i32, weight: i32) -> HFONT {
     )
 }
 pub struct Canvas {
+    pub white_theme: bool,
     pub dc: HDC,
     pub scale: f32,
     g: *mut gp::GpGraphics,
@@ -62,6 +70,7 @@ impl Canvas {
         gp::GdipSetSmoothingMode(g, gp::SmoothingModeAntiAlias);
         gp::GdipSetTextRenderingHint(g, gp::TextRenderingHintAntiAliasGridFit);
         Self {
+            white_theme: false,
             dc,
             scale: s,
             g,
@@ -71,6 +80,16 @@ impl Canvas {
             bits,
             old,
         }
+    }
+    pub fn tone(&self, purple: u32, white: u32) -> u32 {
+        if self.white_theme {
+            white
+        } else {
+            purple
+        }
+    }
+    pub fn accent(&self) -> u32 {
+        self.tone(LILAC, 0xffffff)
     }
     pub fn p(&self, x: i32) -> i32 {
         px(x, self.scale)
@@ -226,7 +245,7 @@ impl Canvas {
         unsafe {
             let icon = LoadImageW(
                 windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null()),
-                101 as _,
+                cat_base(self.white_theme) as _,
                 IMAGE_ICON,
                 self.p(40),
                 self.p(40),
@@ -242,7 +261,7 @@ impl Canvas {
         let color = |base: u32| {
             let channel = |shift: u32| {
                 let a = ((base >> shift) & 255) as f32;
-                let b = ((LILAC >> shift) & 255) as f32;
+                let b = ((self.accent() >> shift) & 255) as f32;
                 (a + (b - a) * opacity).round() as u32
             };
             channel(16) << 16 | channel(8) << 8 | channel(0)
@@ -282,16 +301,16 @@ impl Canvas {
             let top = self.p(y) as f32 + inset;
             self.fill_px([left, top, size, size, 0.], color);
         };
-        square(edge, LILAC);
+        square(edge, self.accent());
         square(inner, BG);
         let scale = motion::ease(if on { t } else { 1. - t });
         if scale > 0. {
             let mark = inner - 2. * (inner * 0.25).round();
-            square(mark * scale, LILAC);
+            square(mark * scale, self.accent());
         }
     }
     pub fn bell(&self, x: i32, y: i32, badge: bool, hot: bool, angle: f32) {
-        let color = if hot || badge { LILAC } else { WHITE };
+        let color = if hot || badge { self.accent() } else { WHITE };
         let s = self.scale;
         let mut state = 0;
         let rotating = angle != 0. && unsafe { gp::GdipSaveGraphics(self.g, &mut state) } == gp::Ok;
@@ -340,10 +359,10 @@ impl Canvas {
                 // Keep the light fixed while the bell moves beneath it.
                 let (cx, cy) = ((x + 11) as f32 * s, (y - 10) as f32 * s);
                 for (radius, argb) in [
-                    (8., 0x10000000 | LILAC),
-                    (6.5, 0x20000000 | LILAC),
-                    (5., 0x43000000 | LILAC),
-                    (3.5, 0xff000000 | LILAC),
+                    (8., 0x10000000 | self.accent()),
+                    (6.5, 0x20000000 | self.accent()),
+                    (5., 0x43000000 | self.accent()),
+                    (3.5, 0xff000000 | self.accent()),
                 ] {
                     let mut brush = null_mut();
                     let r = radius * s;
@@ -369,9 +388,9 @@ impl Canvas {
                 let mut brush = null_mut();
                 gp::GdipCreateSolidFill(
                     if i == 0 {
-                        0xff8586db
+                        self.tone(0xff8586db, 0xffa6a6aa)
                     } else {
-                        0xff000000 | LILAC
+                        0xff000000 | self.accent()
                     },
                     &mut brush,
                 );
@@ -459,7 +478,7 @@ impl Drop for Canvas {
     }
 }
 // Draw on both black and white to recover transparency for alpha and mask-based .ico files.
-pub unsafe fn tray_icon(base: HICON, rgb: u32) -> HICON {
+pub unsafe fn tray_icon(base: HICON, rgb: u32, white: bool) -> HICON {
     let c = Canvas::new(null_mut(), 32, 64, 1.);
     if base.is_null() || c.bits.is_null() || c.dc.is_null() {
         return null_mut();
@@ -467,7 +486,7 @@ pub unsafe fn tray_icon(base: HICON, rgb: u32) -> HICON {
     for (y, background) in [(0, BLACKNESS), (32, WHITENESS)] {
         PatBlt(c.dc, 0, y, 32, 32, background);
         c.icon(base, 0, y, 32);
-        c.fill(18, y + 17, 14, 14, 7, 0x241f3b);
+        c.fill(18, y + 17, 14, 14, 7, if white { BG } else { 0x241f3b });
         c.fill(20, y + 19, 10, 10, 5, rgb);
     }
     gp::GdipFlush(c.g, gp::FlushIntentionSync);

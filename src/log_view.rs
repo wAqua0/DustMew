@@ -38,17 +38,28 @@ impl Ui {
             anchor
         };
         let start = if mode == List::Forget { top } else { top + 42 };
-        self.popup_bounds = Some(c.popup(13, top, 374, height + 42, 15, 0x555361));
+        self.popup_bounds =
+            Some(c.popup(13, top, 374, height + 42, 15, c.tone(0x555361, 0x56565a)));
         let count = if files {
             let folder = self.logs.current.as_ref().unwrap();
             let (title, _) = caption(&self.path, &folder.dir);
             let count = folder.files.len();
             self.hit(c, Back, 19, anchor + 4, 242, 34, "");
-            c.line(38, anchor + 15, 32, anchor + 21, 2., LILAC);
-            c.line(32, anchor + 21, 38, anchor + 27, 2., LILAC);
+            c.line(38, anchor + 15, 32, anchor + 21, 2., c.accent());
+            c.line(32, anchor + 21, 38, anchor + 27, 2., c.accent());
             c.label(&title, 51, anchor, 205, 42, 16, WHITE);
             self.hit(c, LogExplorer, 265, anchor + 4, 112, 34, "");
-            c.text("Проводник", 269, anchor, 104, 42, 14, 600, LILAC, DT_CENTER);
+            c.text(
+                "Проводник",
+                269,
+                anchor,
+                104,
+                42,
+                14,
+                600,
+                c.accent(),
+                DT_CENTER,
+            );
             count
         } else {
             let title = match mode {
@@ -121,7 +132,7 @@ impl Ui {
             if enabled {
                 self.hit(c, action, x, y, 36, 31, "");
             }
-            let color = if enabled { LILAC } else { 0x54545e };
+            let color = if enabled { c.accent() } else { 0x54545e };
             for dx in [-6, 6] {
                 c.line(
                     x + 18 + dx,
@@ -147,11 +158,11 @@ impl Ui {
         let on = !off && (mode == List::Review || archive);
         if mode == List::Forget {
             self.hit(c, switch, 21, y, 357, 41, "");
-            c.text("Убрать", 298, y, 71, 41, 14, 600, LILAC, DT_RIGHT);
+            c.text("Убрать", 298, y, 71, 41, 14, 600, c.accent(), DT_RIGHT);
         } else {
             if mode == List::Review {
                 self.hit(c, LogRow(i), 21, y, 282, 41, "");
-                let color = if off { MUTED } else { LILAC };
+                let color = if off { MUTED } else { c.accent() };
                 c.line(286, y + 16, 291, y + 21, 1.5, color);
                 c.line(291, y + 21, 286, y + 26, 1.5, color);
             }
@@ -162,7 +173,7 @@ impl Ui {
                 c.text("Выкл.", 310, y, 58, 41, 13, 500, MUTED, DT_RIGHT);
             }
         }
-        let ink = if off { MUTED } else { LILAC };
+        let ink = if off { MUTED } else { c.accent() };
         c.fill(30, y + 13, 10, 6, 2, ink);
         c.fill(30, y + 16, 20, 13, 3, ink);
         c.label(
@@ -205,7 +216,7 @@ impl Ui {
                 "Включить",
             )
         };
-        self.popup_bounds = Some(c.popup(24, 76, 352, 226, 18, 0x565563));
+        self.popup_bounds = Some(c.popup(24, 76, 352, 226, 18, c.tone(0x565563, 0x57575b)));
         c.label(title, 43, 90, 316, 34, 21, WHITE);
         c.text(
             &format!("{area}\\{name}"),
@@ -218,7 +229,7 @@ impl Ui {
             SOFT,
             0,
         );
-        c.label(&text, 43, 157, 316, 29, 15, LILAC);
+        c.label(&text, 43, 157, 316, 29, 15, c.accent());
         c.text(&warning, 43, 189, 316, 28, 14, 400, SOFT, 0);
         self.button(c, Back, 40, 244, 151, "Отмена", false);
         self.button(c, LogAccept, 199, 244, 161, action, true);

@@ -73,7 +73,7 @@ impl Ui {
             }
             let f = self.path.dir.join(format!("{i}.ico"));
             let mut ic = null_mut();
-            if i < 2 && f.is_file() {
+            if !self.pref.white_theme && i < 2 && f.is_file() {
                 ic = LoadImageW(
                     null_mut(),
                     wide(f).as_ptr(),
@@ -86,7 +86,7 @@ impl Ui {
             if ic.is_null() {
                 ic = LoadImageW(
                     windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null()),
-                    (101 + i) as _,
+                    (draw::cat_base(self.pref.white_theme) + i) as _,
                     IMAGE_ICON,
                     32,
                     32,
@@ -112,7 +112,9 @@ impl Ui {
             };
             // A missing scan (startup, cleanup or failure) is not a measured zero.
             let color = self.scan.as_ref().map(|_| indicator_color(n));
-            let badge = color.map_or(null_mut(), |rgb| draw::tray_icon(self.tray[index], rgb));
+            let badge = color.map_or(null_mut(), |rgb| {
+                draw::tray_icon(self.tray[index], rgb, self.pref.white_theme)
+            });
             d.hIcon = if badge.is_null() {
                 self.tray[index]
             } else {

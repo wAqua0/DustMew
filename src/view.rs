@@ -131,9 +131,9 @@ impl Ui {
                 25,
                 8,
                 if hot {
-                    0x41415c
+                    c.tone(0x41415c, 0x49494d)
                 } else if enabled {
-                    0x2d2d42
+                    c.tone(0x2d2d42, 0x333337)
                 } else {
                     FIELD
                 },
@@ -146,7 +146,7 @@ impl Ui {
                 h,
                 14,
                 600,
-                if enabled { LILAC } else { MUTED },
+                if enabled { c.accent() } else { MUTED },
                 DT_CENTER,
             );
         }
@@ -229,7 +229,7 @@ impl Ui {
                 0.
             };
             c.loader(181, 29, seconds);
-            c.label(self.busy, 195, 8, 70, 42, 13, LILAC);
+            c.label(self.busy, 195, 8, 70, 42, 13, c.accent());
         }
         self.hit(c, Bell, 266, 10, 35, 36, "Обновления DustMew");
         c.bell(
@@ -286,22 +286,22 @@ impl Ui {
             .unwrap_or_else(|| "…".into());
         self.hit(c, ShowApps, 12, 174, 376, 31, "");
         for i in 0..4 {
-            c.fill(22 + i % 2 * 13, 178 + i / 2 * 13, 10, 10, 3, LILAC);
+            c.fill(22 + i % 2 * 13, 178 + i / 2 * 13, 10, 10, 3, c.accent());
         }
         c.label("Кэш приложений", 56, 174, 164, 31, 16, WHITE);
         c.text(&app_size, 222, 174, 94, 31, 16, 600, SOFT, DT_RIGHT);
-        c.label("Авто", 332, 174, 38, 31, 14, LILAC);
-        c.line(375, 185, 379, 189, 1.7, LILAC);
-        c.line(379, 189, 375, 193, 1.7, LILAC);
-        c.fill(13, 212, 374, 50, 13, 0x41415c);
-        c.fill(14, 213, 372, 48, 12, 0x262636);
+        c.label("Авто", 332, 174, 38, 31, 14, c.accent());
+        c.line(375, 185, 379, 189, 1.7, c.accent());
+        c.line(379, 189, 375, 193, 1.7, c.accent());
+        c.fill(13, 212, 374, 50, 13, c.tone(0x41415c, 0x49494d));
+        c.fill(14, 213, 372, 48, 12, c.tone(0x262636, 0x28282c));
         let (bytes, count) = self.total();
         let amount = if self.scan.is_some() {
             size(bytes)
         } else {
             "…".into()
         };
-        c.text(&amount, 26, 212, 199, 50, 25, 700, LILAC, 0);
+        c.text(&amount, 26, 212, 199, 50, 25, 700, c.accent(), 0);
         let enabled = self.busy.is_empty() && count > 0;
         let hot = enabled && (self.hover == Some(Clean) || self.focus == Some(Clean));
         if enabled {
@@ -315,11 +315,11 @@ impl Ui {
             38,
             10,
             if hot {
-                0xd5d6ff
+                c.tone(0xd5d6ff, 0xe5e5e8)
             } else if enabled {
-                LILAC
+                c.accent()
             } else {
-                0x383845
+                c.tone(0x383845, 0x39393c)
             },
         );
         c.trash(251, 229, ink, hot);
@@ -336,10 +336,19 @@ impl Ui {
             WIDTH - SIDEBAR_X - 1,
             HEIGHT - 2,
             14,
-            0x444451,
+            c.tone(0x444451, 0x48484b),
         );
         c.fill(SIDEBAR_X + 1, 1, WIDTH - SIDEBAR_X - 2, HEIGHT - 2, 14, BG);
-        c.text("Настройки", 104, 10, 224, 42, 23, 700, WHITE, 0);
+        c.text("Настройки", 104, 10, 132, 42, 23, 700, WHITE, 0);
+        c.label("Тема", 239, 13, 40, 34, 14, SOFT);
+        for (white, x, color) in [(false, 280, LILAC), (true, 313, 0xffffff)] {
+            self.hit(c, Theme(white), x, 14, 32, 32, "");
+            c.fill(x + 6, 20, 20, 20, 10, color);
+            if white == self.pref.white_theme {
+                c.line(x + 11, 30, x + 15, 34, 2., BG);
+                c.line(x + 14, 34, x + 21, 26, 2., BG);
+            }
+        }
         self.hit(c, Back, 352, 13, 34, 34, "Назад");
         c.line(362, 23, 376, 37, 1.8, WHITE);
         c.line(376, 23, 362, 37, 1.8, WHITE);
@@ -396,8 +405,8 @@ impl Ui {
             if let Some(on) = toggle {
                 c.square_toggle(358, y + 5, on, self.phase(action));
             } else if enabled {
-                c.line(366, y + 11, 371, y + 16, 1.7, LILAC);
-                c.line(371, y + 16, 366, y + 21, 1.7, LILAC);
+                c.line(366, y + 11, 371, y + 16, 1.7, c.accent());
+                c.line(371, y + 16, 366, y + 21, 1.7, c.accent());
             }
         }
         c.line(104, 198, 378, 198, 1., 0x38383c);
@@ -444,8 +453,8 @@ impl Ui {
                         DT_RIGHT,
                     );
                 }
-                c.line(366, y + 16, 371, y + 21, 1.7, LILAC);
-                c.line(371, y + 21, 366, y + 26, 1.7, LILAC);
+                c.line(366, y + 16, 371, y + 21, 1.7, c.accent());
+                c.line(371, y + 21, 366, y + 26, 1.7, c.accent());
             }
         }
         c.text(
@@ -482,10 +491,10 @@ impl Ui {
             27,
             "Добавить программу или настроить папку",
         );
-        c.fill(24, 74, 18, 18, 9, 0x383854);
-        c.line(29, 83, 37, 83, 1.6, LILAC);
-        c.line(33, 79, 33, 87, 1.6, LILAC);
-        c.label("Добавить приложение", 53, 69, 180, 28, 14, LILAC);
+        c.fill(24, 74, 18, 18, 9, c.tone(0x383854, 0x3d3d40));
+        c.line(29, 83, 37, 83, 1.6, c.accent());
+        c.line(33, 79, 33, 87, 1.6, c.accent());
+        c.label("Добавить приложение", 53, 69, 180, 28, 14, c.accent());
         if self.apps.len() > 8 {
             self.hit(c, Edit(0), 21, 98, 358, 31, "");
             c.fill(21, 98, 358, 31, 6, FIELD);
@@ -595,7 +604,7 @@ impl Ui {
             0.
         };
         self.hits.clear();
-        self.popup_bounds = Some(c.popup(25, 57, 350, 264, 18, 0x626273));
+        self.popup_bounds = Some(c.popup(25, 57, 350, 264, 18, c.tone(0x626273, 0x64646a)));
         c.text("Обновления", 46, 73, 262, 34, 23, 700, WHITE, 0);
         self.hit(c, Back, 323, 73, 34, 34, "Назад");
         c.line(333, 83, 347, 97, 1.8, SOFT);
@@ -622,7 +631,7 @@ impl Ui {
                 34,
                 16,
                 600,
-                LILAC,
+                c.accent(),
                 DT_CENTER,
             );
         } else if let Some(release) = self.updates.available() {
@@ -633,7 +642,7 @@ impl Ui {
                 308,
                 30,
                 18,
-                LILAC,
+                c.accent(),
             );
             for (i, line) in release.notes.lines().take(2).enumerate() {
                 c.text(line, 46, 187 + i as i32 * 21, 308, 21, 14, 400, WHITE, 0);
@@ -652,7 +661,18 @@ impl Ui {
                 );
                 self.hit(c, InstallUpdate, 44, 260, 312, 42, "");
                 let hot = self.hover == Some(InstallUpdate) || self.focus == Some(InstallUpdate);
-                c.fill(46, 262, 308, 38, 10, if hot { 0xd5d6ff } else { LILAC });
+                c.fill(
+                    46,
+                    262,
+                    308,
+                    38,
+                    10,
+                    if hot {
+                        c.tone(0xd5d6ff, 0xe5e5e8)
+                    } else {
+                        c.accent()
+                    },
+                );
                 c.text("Обновить сейчас", 46, 262, 308, 38, 16, 700, BG, DT_CENTER);
             } else {
                 c.text(
@@ -680,7 +700,11 @@ impl Ui {
                 309,
                 32,
                 17,
-                if error.is_some() { 0xffa5aa } else { LILAC },
+                if error.is_some() {
+                    0xffa5aa
+                } else {
+                    c.accent()
+                },
             );
             if let Some(message) = error {
                 c.text(message, 46, 199, 310, 25, 14, 400, SOFT, 0);
@@ -691,7 +715,7 @@ impl Ui {
             self.hits.clear();
             self.popup_bounds = None;
             c.blur_panel();
-            c.fill(64, 117, 272, 144, 17, 0x626273);
+            c.fill(64, 117, 272, 144, 17, c.tone(0x626273, 0x64646a));
             c.fill(65, 118, 270, 142, 16, BG);
             c.loader(200, 147, seconds);
             c.text(
@@ -713,7 +737,7 @@ impl Ui {
             c.text(label, 77, 196, 246, 24, 14, 400, SOFT, DT_CENTER);
             c.fill(94, 231, 212, 4, 2, FIELD);
             let offset = (78. * (1. - (seconds * 4.).cos())).round() as i32;
-            c.fill(94 + offset, 231, 56, 4, 2, LILAC);
+            c.fill(94 + offset, 231, 56, 4, 2, c.accent());
         }
     }
 
@@ -741,7 +765,14 @@ impl Ui {
         };
         self.limit = (count - 4).max(0);
         self.scroll = self.scroll.clamp(0, self.limit);
-        self.popup_bounds = Some(c.popup(25, 32 + inset, 350, 314 - 2 * inset, 18, 0x626273));
+        self.popup_bounds = Some(c.popup(
+            25,
+            32 + inset,
+            350,
+            314 - 2 * inset,
+            18,
+            c.tone(0x626273, 0x64646a),
+        ));
         c.text("Подтверждение", 46, 44 + inset, 260, 37, 23, 700, WHITE, 0);
         c.label(
             if bin.is_some() {
@@ -797,7 +828,7 @@ impl Ui {
             39,
             21,
             700,
-            LILAC,
+            c.accent(),
             DT_RIGHT,
         );
         let y = 295 - inset;
@@ -819,6 +850,7 @@ impl Ui {
     }
 
     pub fn paint(&mut self, c: &mut Canvas) {
+        c.white_theme = self.pref.white_theme;
         let h = self.panel_height();
         self.hits.clear();
         self.popup_bounds = None;
@@ -1082,7 +1114,15 @@ impl Ui {
             }
             ResultPage => {
                 let mut lines = self.result.lines();
-                c.label(lines.next().unwrap_or_default(), 22, 68, 356, 34, 19, LILAC);
+                c.label(
+                    lines.next().unwrap_or_default(),
+                    22,
+                    68,
+                    356,
+                    34,
+                    19,
+                    c.accent(),
+                );
                 for (i, line) in lines.enumerate() {
                     let y = 108 + i as i32 * 30;
                     let (label, value) = line.split_once(": ").unwrap_or((line, ""));
