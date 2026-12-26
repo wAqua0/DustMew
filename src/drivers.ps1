@@ -64,7 +64,7 @@ $driverEngine = {
 
     function Open-DriverResponse([uri]$uri) {
         if ($uri.Scheme -ne 'https' -or !$uri.IsDefaultPort -or $uri.UserInfo -or
-            $uri.Host -notin 'www.asus.com','dlcdnets.asus.com','download.lenovo.com') { throw 'Недопустимый источник.' }
+            $uri.Host -notin 'www.asus.com','dlcdnets.asus.com','download.lenovo.com','hpia.hpcloud.hp.com','ftp.hp.com') { throw 'Недопустимый источник.' }
         $request = [Net.HttpWebRequest]::Create($uri)
         $request.AllowAutoRedirect = $false
         $request.Timeout = 20000
@@ -303,6 +303,105 @@ $driverEngine = {
         $best.Values | Sort-Object @{Expression={$_.Device.Missing};Descending=$true}, @{Expression={$_.Device.Name}}
     }
 
+    function Assert-Publisher($path, $publisher) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $path
+        if (!$publisher -or $signature.Status -ne 'Valid' -or
+            $signature.SignerCertificate.GetNameInfo('SimpleName',$false) -ne $publisher) {
+            throw "Не подтверждена подпись $publisher."
+        }
+    }
+
+    function Read-SignedCatalog($url, $name, $publisher) {
+        $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'DustMew-' + [guid]::NewGuid().ToString('N'))
+        $cab = [IO.Path]::Combine($dir,'catalog.cab')
+        $xml = [IO.Path]::Combine($dir,'catalog.xml')
+        [void][IO.Directory]::CreateDirectory($dir)
+        try {
+            $response = Open-DriverResponse $url
+            try {
+                $inputStream = $response.GetResponseStream()
+                $output = [IO.File]::Open($cab,'CreateNew','Write','None')
+                try {
+                    $buffer = [byte[]]::new(65536)
+                    while (($n = $inputStream.Read($buffer,0,$buffer.Length)) -gt 0) {
+                        if ($output.Length + $n -gt 16MB) { throw 'Слишком большой каталог.' }
+                        $output.Write($buffer,0,$n)
+                    }
+                } finally { $output.Dispose() }
+            } finally { $response.Dispose() }
+            $lock = [IO.File]::OpenRead($cab)
+            try {
+                Assert-Publisher $cab $publisher
+                & ([IO.Path]::Combine([Environment]::SystemDirectory,'expand.exe')) $cab "-F:$name.xml" $xml | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Не удалось прочитать каталог.' }
+            } finally { $lock.Dispose() }
+            $settings = [Xml.XmlReaderSettings]::new()
+            $settings.DtdProcessing = 'Prohibit'
+            $settings.XmlResolver = $null
+            $settings.MaxCharactersInDocument = 64MB
+            $reader = [Xml.XmlReader]::Create($xml,$settings)
+            $doc = [Xml.XmlDocument]::new()
+            $doc.XmlResolver = $null
+            try { $doc.Load($reader) } finally { $reader.Dispose() }
+            return $doc
+        } finally {
+            [IO.File]::Delete($cab)
+            [IO.File]::Delete($xml)
+            [IO.Directory]::Delete($dir)
+        }
+    }
+
+    function Get-HpModel($pc) {
+        if ($pc.Maker -in 'HP','Hewlett-Packard' -and $pc.Board -match '^[0-9A-F]{4}\z' -and $pc.Model) {
+            return $pc.Board.ToLowerInvariant()
+        }
+    }
+
+    function Get-HpCatalog($pc) {
+        $model = Get-HpModel $pc
+        $release = @{19042='10.0.2009';19043='10.0.21h1';19044='10.0.21h2';19045='10.0.22h2'
+            22000='11.0.21h2';22621='11.0.22h2';22631='11.0.23h2';26100='11.0.24h2';26200='11.0.25h2'}[$pc.Build]
+        if (!$model -or !$pc.X64 -or !$release) { throw 'Нет каталога для этой модели и версии Windows.' }
+        $name = "$($model)_64_$release"
+        Read-SignedCatalog "https://hpia.hpcloud.hp.com/ref/$model/$name.cab" $name 'HP Inc.'
+    }
+
+    function Find-HpDrivers($pc, $catalog) {
+        $model = Get-HpModel $pc
+        $system = $catalog.ImagePal.SystemInfo.System
+        if (!$model -or !$pc.X64 -or $system.SystemID -ne $model -or ($system.ProductName -split ',\s*') -notcontains $pc.Model -or
+            $system.OSArchitecture -ne '64-bit' -or $system.OSBuildNumber -ne [string]$pc.Build) { throw 'Каталог HP не подходит.' }
+        $index = Get-DeviceIndex $pc
+        $best = @{}
+        $packages = @{}
+        foreach ($p in $catalog.ImagePal.Solutions.UpdateInfo) {
+            if ($p.Id -notmatch '^sp\d+\z' -or $p.Category -notmatch '^Driver - ' -or $p.Name -match 'BIOS|firmware|RAID|flash' -or
+                $p.Url -notmatch '^ftp\.hp\.com/pub/softpaq/sp\d+-\d+/(sp\d+)\.exe\z' -or $Matches[1] -ne $p.Id -or
+                $p.SHA256 -notmatch '^[a-f0-9]{64}\z' -or $p.Size -notmatch '^[1-9]\d{0,9}\z' -or [long]$p.Size -gt 3GB) { continue }
+            $packages[$p.Id] = $p
+        }
+        foreach ($row in $catalog.ImagePal.Devices.Device) {
+            $id = $row.DeviceId
+            if (!$id -or !$index.ContainsKey($id) -or $row.ClassName -eq 'Firmware' -or
+                $row.SelectNodes('Solutions/UpdateInfo').Count -ne 1 -or $row.Solutions.UpdateInfo.HasChildNodes) { continue }
+            $p = $packages[[string]$row.Solutions.UpdateInfo.IdRef]
+            $next = $row.DriverVersion -as [version]
+            $date = [datetime]::MinValue
+            if (!$p -or !$next -or $next.Revision -lt 0 -or $next -ne ($p.Version -as [version]) -or
+                ![datetime]::TryParseExact($row.DriverDate,'MM/dd/yyyy',[Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::None,[ref]$date)) { continue }
+            foreach ($device in $index[$id]) {
+                if (!(Test-DriverUpgrade $device $next $date $best[$device.Key])) { continue }
+                $best[$device.Key] = [pscustomobject]@{
+                    Vendor='HP'; Device=$device; Hardware=$id; Version=$next; Date=$date; Wizard=$true
+                    Model=$model; Machine=$pc.Model; Build=$pc.Build; Path=([uri]("https://" + $p.Url)).AbsolutePath
+                    Hash=$p.SHA256; Size=[long]$p.Size
+                }
+            }
+        }
+        $best.Values | Sort-Object @{Expression={$_.Device.Missing};Descending=$true}, @{Expression={$_.Device.Name}}
+    }
+
     function Get-DriverReport {
         $pc = Get-Hardware
         $model = Get-AsusModel $pc
@@ -313,9 +412,16 @@ $driverEngine = {
             $vendor = 'Lenovo'
             $model = Get-LenovoModel $pc
         }
+        if (!$model) {
+            $vendor = 'HP'
+            $model = Get-HpModel $pc
+        }
         if ($model -and $pc.X64 -and $pc.Build -ge 19042) {
             try {
-                if ($vendor -eq 'Lenovo') {
+                if ($vendor -eq 'HP') {
+                    $catalog = Get-HpCatalog $pc
+                    $updates = @(Find-HpDrivers $pc $catalog)
+                } elseif ($vendor -eq 'Lenovo') {
                     $catalog = Get-LenovoCatalog $pc
                     $updates = @(Find-LenovoDrivers $pc $catalog)
                 } else {
@@ -344,6 +450,7 @@ $driverEngine = {
         $origin = switch ($item.Vendor) {
             'ASUS' { 'https://dlcdnets.asus.com' }
             'Lenovo' { 'https://download.lenovo.com' }
+            'HP' { 'https://ftp.hp.com' }
             default { throw 'Недопустимый источник.' }
         }
         $response = Open-DriverResponse ($origin + $item.Path)
@@ -372,12 +479,8 @@ $driverEngine = {
 
     function Assert-DriverSignature($path, $hash, $vendor) {
         if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hash) { throw 'Не совпадает SHA-256.' }
-        $publisher = @{ ASUS='ASUSTeK COMPUTER INC.'; Lenovo='Lenovo' }[$vendor]
-        $signature = Get-AuthenticodeSignature -LiteralPath $path
-        if (!$publisher -or $signature.Status -ne 'Valid' -or
-            $signature.SignerCertificate.GetNameInfo('SimpleName',$false) -ne $publisher) {
-            throw "Не подтверждена подпись $vendor."
-        }
+        $publisher = @{ ASUS='ASUSTeK COMPUTER INC.'; Lenovo='Lenovo'; HP='HP Inc.' }[$vendor]
+        Assert-Publisher $path $publisher
         # A signed Windows installer may itself be x86 on an x64 system.
         $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($path))
         try {
@@ -395,6 +498,7 @@ $driverEngine = {
         $match = switch ($item.Vendor) {
             'ASUS' { (Get-AsusModel $pc) -eq $item.Model }
             'Lenovo' { (Get-LenovoModel $pc) -eq $item.Model -and $pc.Model -eq $item.Machine -and $pc.Bios -eq $item.Bios }
+            'HP' { (Get-HpModel $pc) -eq $item.Model -and $pc.Model -eq $item.Machine }
             default { $false }
         }
         if (!$match -or !$pc.X64 -or $pc.Build -ne $item.Build -or
@@ -405,14 +509,16 @@ $driverEngine = {
         }
     }
 
-    function Start-DriverPackage($path, $wizard) {
+    function Start-DriverPackage($path, $wizard, $vendor) {
         # Never pass catalog commands, paths or arbitrary switches to an elevated shell.
         $run = [Diagnostics.ProcessStartInfo]::new()
         $run.FileName = $path
         $run.WorkingDirectory = [IO.Path]::GetDirectoryName($path)
         # Inno Setup otherwise returns 0 even when it needs a restart.
-        $run.Arguments = '/NORESTART /RESTARTEXITCODE=3010'
-        if (!$wizard) { $run.Arguments += ' /SUPPRESSMSGBOXES /VERYSILENT' }
+        if ($vendor -in 'ASUS','Lenovo') {
+            $run.Arguments = '/NORESTART /RESTARTEXITCODE=3010'
+            if (!$wizard) { $run.Arguments += ' /SUPPRESSMSGBOXES /VERYSILENT' }
+        }
         $run.UseShellExecute = $true
         $run.Verb = 'runas'
         $process = [Diagnostics.Process]::Start($run)
@@ -495,11 +601,11 @@ $driverEngine = {
                 Send-Status $queue $target 'Установка' -Activity 'busy'
                 Write-DriverEvent $target 'Запуск с запросом прав администратора (runas)'
             }
-            $code = Start-DriverPackage $package.Path $targets[0].Wizard
+            $code = Start-DriverPackage $package.Path $targets[0].Wizard $targets[0].Vendor
             foreach ($target in $targets) { Write-DriverEvent $target "ExitCode=$code" }
             $accepted = $code -in 0,3010,1641 -or ($code -eq 259 -and $targets[0].Allow259)
             if (!$accepted) {
-                if ($code -eq 8) { $result.Restart = $true }
+                if ($code -eq 8 -and $targets[0].Vendor -in 'ASUS','Lenovo') { $result.Restart = $true }
                 foreach ($target in $targets) {
                     Set-DriverResult $target Failed "$(Get-ExitReason $code) Код $code." ($code -in 1,2,4,5,1602,1603,1618)
                 }

@@ -113,13 +113,40 @@ foreach ($uri in 'http://www.asus.com/','https://dlcdnets.asus.com.invalid/','ht
 }
 $testFile = [IO.Path]::Combine([Environment]::SystemDirectory,'where.exe')
 foreach ($hash in ('0'*64),(Get-FileHash -LiteralPath $testFile).Hash) {
-    foreach ($vendor in 'ASUS','Lenovo') {
+    foreach ($vendor in 'ASUS','Lenovo','HP') {
         $rejected=$false
         try { Assert-DriverSignature $testFile $hash $vendor } catch { $rejected=$true }
         Assert-Driver $rejected "Bad checksum or non-$vendor signature accepted"
     }
 }
 
+& {
+    $pc=[pscustomobject]@{Maker='HP'; Board='880D'; Model='HP Test'; Build=26100; X64=$true; Devices=@($missing,$unknown)}
+    $hpXml = @'
+<ImagePal>
+ <SystemInfo><System><SystemID>880D</SystemID><ProductName>HP Other, HP Test</ProductName>
+  <OSBuildNumber>26100</OSBuildNumber><OSArchitecture>64-bit</OSArchitecture></System></SystemInfo>
+ <Devices><Device><DeviceId>ACPI\TEST1234</DeviceId><DriverVersion>1.2.3.4</DriverVersion><DriverDate>10/23/2025</DriverDate>
+  <Solutions><UpdateInfo IdRef="sp123456"/></Solutions></Device></Devices>
+ <Solutions><UpdateInfo><Id>sp123456</Id><Category>Driver - Chipset</Category><Version>1.2.3.4</Version>
+  <Url>ftp.hp.com/pub/softpaq/sp123001-123500/sp123456.exe</Url><SHA256>HASH</SHA256><Size>42</Size></UpdateInfo></Solutions>
+</ImagePal>
+'@
+    $hpXml=$hpXml.Replace('HASH','A'*64)
+    function Get-Hardware { $pc }
+    function Get-HpCatalog { [xml]$hpXml }
+    $report=Get-DriverReport
+    Assert-Driver ($report.Updates.Count -eq 1 -and $report.Updates[0].Vendor -eq 'HP' -and $report.Updates[0].Wizard) 'HP routing and missing driver'
+    Confirm-DriverTarget $report.Updates[0] $pc
+    foreach ($pair in @('880D','880E'),@('HP Test','HP Test Plus'),@('26100','19045'),@('64-bit','32-bit'),
+        @('ftp.hp.com','ftp.hp.com.invalid'),@('sp123456.exe','sp987654.exe'),@('Driver - Chipset','BIOS'),
+        @('1.2.3.4</Version>','1.2.3.5</Version>'),@('TEST1234','TEST123')) {
+        $count=0
+        try { $count=@(Find-HpDrivers $pc ([xml]$hpXml.Replace($pair[0],$pair[1]))).Count }
+        catch { if ($_.Exception.Message -ne 'Каталог HP не подходит.') { throw } }
+        Assert-Driver (!$count) "Wrong HP offer $($pair[0])"
+    }
+}
 $lenovo = [pscustomobject]@{
     Maker='LENOVO'; Model='20W0CTO1WW'; Bios='N34ET01W'; X64=$true; Build=26100
     Devices=@($device,$missing,$unknown)
