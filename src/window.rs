@@ -354,7 +354,13 @@ impl Ui {
             DONE => self.finish(),
             OPEN => self.show(Page::Main),
             ICON => match l as u32 {
-                WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONUP => self.show(Page::Main),
+                WM_LBUTTONUP | WM_LBUTTONDBLCLK => self.show(Page::Main),
+                WM_RBUTTONUP if !self.quit => {
+                    let enabled = self.page != Page::Installing;
+                    if tray::popup(h, vec![(1, "Выход".into(), enabled)]) == 1 {
+                        self.act(Action::Quit);
+                    }
+                }
                 NIN_BALLOONUSERCLICK if self.cleanup_balloon => self.show(Page::ResultPage),
                 _ => (),
             },

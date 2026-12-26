@@ -15,6 +15,9 @@ public static class SlateTest {
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h,int msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h,int msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id);
+    [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    public static extern int GetMenuStringW(IntPtr menu,uint item,StringBuilder text,int length,uint flags);
     [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW",ExactSpelling=true)]
     public static extern IntPtr SetText(IntPtr h,int msg,IntPtr w,string text);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
@@ -120,11 +123,20 @@ function Save-Window([string]$name,[IntPtr]$handle=$hwnd){
     $bitmap.Dispose()
 }
 function Open-Panel{
-    Send-Slate 32769 1 517
+    Send-Slate 32769 1 514
     Start-Sleep -Milliseconds 180
     if(![SlateTest]::IsWindowVisible($hwnd) -or [SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32768'))){throw 'Expected one Slate panel'}
 }
 function Invoke-Key([int]$k){Send-Slate 256 $k 0}
+function Open-ExitMenu {
+    Send-Slate 32769 1 517
+    $popup=[SlateTest]::Find($proc.Id,'#32768')
+    if([SlateTest]::IsWindowVisible($hwnd) -or ![SlateTest]::IsWindowVisible($popup)){throw 'Right-click must show only the tray menu'}
+    $menu=[SlateTest]::SendMessageW($popup,481,0,0) # MN_GETHMENU
+    $label=[Text.StringBuilder]::new(32)
+    [void][SlateTest]::GetMenuStringW($menu,0,$label,$label.Capacity,1024)
+    if([SlateTest]::GetMenuItemCount($menu) -ne 1 -or $label.ToString() -cne 'Выход'){throw 'Expected a single Exit item'}
+}
 function Assert-OutsideDismissal {
     # WM_ACTIVATE / WA_INACTIVE, without sending a click to another application.
     Send-Slate 6 0 0
@@ -161,6 +173,9 @@ try{
     Start-Sleep -Seconds 5
     $proc.Refresh()
     "Idle 5s CPU $(($proc.TotalProcessorTime-$cpu).TotalMilliseconds) ms, WS $($proc.WorkingSet64), private $($proc.PrivateMemorySize64)"
+    Open-ExitMenu
+    Invoke-Key 27
+    if($proc.HasExited -or [SlateTest]::IsWindowVisible($hwnd) -or [SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32768'))){throw 'Tray menu cancellation failed'}
     # Simulate Explorer adding an item after the startup scan.
     Add-FixtureFile 'recycle-bin.fixture' 64MB
     $second=Start-SlateTest
@@ -331,7 +346,11 @@ try{
     Invoke-Click 369 29
     Invoke-Click 371 29
     if([SlateTest]::IsWindowVisible($hwnd) -or $proc.HasExited){throw 'Hide failed'}
-    Exit-Tray
+    Open-ExitMenu
+    Invoke-Key 40
+    Invoke-Key 13
+    if(!$proc.WaitForExit(3500) -or $proc.ExitCode -ne 0){throw 'Direct tray exit failed'}
+    Wait-EventLog '^exit$'
     $dir=(New-Item -ItemType Directory -Path "$root\Moved").FullName
     Move-Item -LiteralPath $exe -Destination "$dir\DustMew.exe"
     $exe="$dir\DustMew.exe"
