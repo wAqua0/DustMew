@@ -11,12 +11,12 @@
 
 <p align="center">
   <strong>Windows x64</strong> &nbsp;
-  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.3.0/DustMew.exe">DustMew.exe</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.3.0/DustMew.zip">DustMew.zip</a><br>
+  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.4.0/DustMew.exe">DustMew.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.4.0/DustMew.zip">DustMew.zip</a><br>
   <strong>Windows ARM64</strong> &nbsp;
-  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.3.0/DustMew.arm64.exe">DustMew.arm64.exe</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.3.0/DustMew.arm64.zip">DustMew.arm64.zip</a>
-  <br><sub>DustMew 1.3.0 · Без установки</sub>
+  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.4.0/DustMew.arm64.exe">DustMew.arm64.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.4.0/DustMew.arm64.zip">DustMew.arm64.zip</a>
+  <br><sub>DustMew 1.4.0 · Без установки</sub>
 </p>
 
 <p align="center">
@@ -125,10 +125,10 @@ Get-FileHash .\DustMew.exe -Algorithm SHA256
 
 | Файл | SHA-256 |
 | --- | --- |
-| `DustMew.exe` | `DFE5C039ABD9A20ACD3BAB493AAE39D8E27A6978E5CF1BA62F59D6B5F46A6205` |
-| `DustMew.arm64.exe` | `55866F942669202DEECA7975F4FFE4D12DEA54866302F3FFC0D8CB78EFFE2B04` |
-| `DustMew.zip` | `F09CC438F24FF00D2096F683B35118869479CAB92991218950289B101885221C` |
-| `DustMew.arm64.zip` | `C4BA3ADC0D934FC5A04DABA0C8E23B9137B330A3F21587F1864E3B85D46ABA30` |
+| `DustMew.exe` | `3BB9766169CF9BA6E7CB2C10C677F0958E35F51831BB9644BC33474E192F4EC3` |
+| `DustMew.arm64.exe` | `54FE727193A0CD205384646502B221C8413316E6BFD06C9C7D1469066AA59DEE` |
+| `DustMew.zip` | `DBCD1BACC3796205FA7449992DF879555F3E2DD609AF880200F4EEC83CB56C43` |
+| `DustMew.arm64.zip` | `0B695D1211C598A1E44D1F052595CA6247F6C71FD3DD483F0AC76766FD831ABD` |
 
 </details>
 
