@@ -87,8 +87,8 @@ fn navigation_and_folds_ease_to_the_exact_tray_bounds() {
         right: 1920,
         bottom: 1024,
     };
-    let main = tray::panel_rect(work, 1124, 400, 378, 12);
-    let list = tray::panel_rect(work, 1124, 440, 267, 12);
+    let main = tray::panel_rect(work, 1124, view::WIDTH, view::MAIN_HEIGHT, 12);
+    let list = tray::panel_rect(work, 1124, view::WIDTH, view::HEIGHT, 12);
     let expanded = tray::panel_rect(work, 1124, 440, 386, 12);
     for (from, to) in [
         (main, list),

@@ -148,7 +148,7 @@ function Exit-Tray{
     Open-Panel
     Invoke-Click 325 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click 115 345
+    Invoke-Click 115 356
     if(!$proc.WaitForExit(3500)){throw 'Failed tray exit'}
     if($proc.ExitCode -ne 0){throw "Exit code $($proc.ExitCode)"}
 }
@@ -191,7 +191,7 @@ try{
     $compact=[SlateTest]::Bounds($hwnd)
     $width=$compact.R-$compact.X
     $height=$compact.B-$compact.Y
-    if($width -le 0 -or [Math]::Abs($width*378/400-$height) -gt 1){throw 'Wrong panel proportions'}
+    if($width -le 0 -or [Math]::Abs($width*276/400-$height) -gt 1){throw 'Wrong compact panel proportions'}
     $auto=126357843+481283322+390MB
     Wait-EventLog "total=$($auto+32638138+4096*$Files) "
     Invoke-Click 174 158
@@ -226,7 +226,7 @@ try{
     Wait-EventLog "confirm $($auto+32638138+4096*$Files)"
     Save-Window 'panel-confirm'
     $overlay=[SlateTest]::Bounds($hwnd)
-    if($compact.X -ne $overlay.X -or $compact.Y -ne $overlay.Y -or $compact.R -ne $overlay.R -or $compact.B -ne $overlay.B){throw 'Confirmation moved the panel'}
+    if($compact.X -ne $overlay.X -or $compact.R -ne $overlay.R -or $compact.B -ne $overlay.B -or [Math]::Abs($width*378/400-($overlay.B-$overlay.Y)) -gt 1){throw 'Confirmation did not grow above the tray'}
     Invoke-Click 360 71
     if((Get-Content $config -Raw) -ne $before){throw 'Clicked through confirmation'}
     Invoke-Key 13
@@ -234,22 +234,29 @@ try{
     if(!(Test-Path "$data\Local\Temp\recent.tmp")){throw 'Default action did not cancel'}
     Invoke-Click 324 29
     Save-Window 'options'
+    if(!$overlay.Equals([SlateTest]::Bounds($hwnd))){throw 'Settings did not use the full panel'}
+    foreach($y in 251,284,317){Invoke-Click 355 $y}
+    $changed=Get-Content $config -Raw | ConvertFrom-Json
+    if($changed.notify -or $changed.confirm -or !$changed.startup){throw 'Settings switches did not update the fixture'}
     Invoke-Click 30 180
     Start-Sleep -Milliseconds 180
+    if(!$compact.Equals([SlateTest]::Bounds($hwnd))){throw 'Closing settings did not restore the compact panel'}
     Invoke-Click 324 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click 118 188
+    foreach($y in 251,284,317){Invoke-Click 355 $y}
+    $restored=Get-Content $config -Raw | ConvertFrom-Json
+    if(!$restored.notify -or !$restored.confirm -or $restored.startup){throw 'Settings switches did not restore the fixture'}
+    Invoke-Click 118 144
     # The fixture cannot launch the separate hardware scanner.
     if([SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32770'))){throw 'Unexpected driver dialog'}
-    Invoke-Click 118 237
+    Invoke-Click 118 177
     Save-Window 'logs'
     Invoke-Click 351 89
     if(!(Get-Content $config -Raw | ConvertFrom-Json).log_alerts){throw 'Missing log switch'}
     Invoke-Click 351 89
     Invoke-Click 119 130
     Save-Window 'log-folders'
-    $overlay=[SlateTest]::Bounds($hwnd)
-    if(!$compact.Equals($overlay) -or [SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32768'))){throw 'Log list left the panel'}
+    if(!$overlay.Equals([SlateTest]::Bounds($hwnd)) -or [SlateTest]::IsWindowVisible([SlateTest]::Find($proc.Id,'#32768'))){throw 'Log list left the panel'}
     Invoke-Click 345 176
     Save-Window 'log-excluded'
     $off=(Get-Content $config -Raw | ConvertFrom-Json).disabled_logs
@@ -294,9 +301,9 @@ try{
     Invoke-Key 27
     Invoke-Click 369 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click 355 286
-    if(!(Get-Content $config -Raw | ConvertFrom-Json).watch_hangs){throw 'Last settings row did not enable hang alerts'}
-    Invoke-Click 355 286
+    Invoke-Click 355 218
+    if(!(Get-Content $config -Raw | ConvertFrom-Json).watch_hangs){throw 'Could not enable hang alerts'}
+    Invoke-Click 355 218
     if((Get-Content $config -Raw | ConvertFrom-Json).watch_hangs){throw 'Could not disable hang alerts'}
     Open-Panel
     Save-Window 'tray'
@@ -317,7 +324,7 @@ try{
     Save-Window 'expanded'
     $expanded=[SlateTest]::Bounds($hwnd)
     if($expanded.B -ne $collapsed.B -or $expanded.X -ne $collapsed.X){throw 'Panel anchor moved'}
-    if($expanded.Y -ne $compact.Y -or $expanded.X -ne $compact.X -or $expanded.R -ne $compact.R -or $expanded.B -ne $compact.B){throw 'Category expansion resized the panel'}
+    if(!$expanded.Equals($overlay)){throw 'Category expansion resized the panel'}
     Assert-NoRowTooltip 174 192
     Invoke-Click 174 159
     if(([SlateTest]::Bounds($hwnd)).Y -ne $collapsed.Y){throw 'Collapsing moved the panel'}
@@ -383,7 +390,7 @@ try{
     }
     Open-Panel
     Invoke-Click 324 29
-    Invoke-Click 118 237
+    Invoke-Click 118 177
     Invoke-Click 119 130
     Save-Window 'log-restarted'
     Invoke-Click 345 176
@@ -409,7 +416,7 @@ try{
     Open-Panel
     Invoke-Click 324 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click 118 139
+    Invoke-Click 118 111
     Save-Window 'cleanup-result'
     if((Test-Path "$data\Portable\Cache\sample.tmp") -or !(Test-Path "$data\Portable\Cache\other.pdf") -or !(Test-Path "$data\Portable\Outside\keep.tmp")){throw 'Wrong deletion'}
     Exit-Tray

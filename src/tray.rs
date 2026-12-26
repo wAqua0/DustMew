@@ -284,7 +284,7 @@ impl Ui {
                 .min((r.right - r.left - 2 * gap) as f32 / view::WIDTH as f32)
                 .min(space as f32 / view::HEIGHT as f32);
             let w = px(view::WIDTH, self.scale);
-            let h = px(view::HEIGHT, self.scale);
+            let h = px(self.panel_height(), self.scale);
             let panel = panel_rect(r, self.origin.x, w, h, gap);
             let old = self.editfont;
             self.editfont = draw::font(self.scale, 15, 400);

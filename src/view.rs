@@ -2,9 +2,18 @@ use super::*;
 use draw::*;
 use ui::{Action, Action::*, Hit, Page::*, Ui};
 pub const WIDTH: i32 = 400;
+pub const MAIN_HEIGHT: i32 = 276;
 pub const HEIGHT: i32 = 378;
 pub const SIDEBAR_X: i32 = 80;
 impl Ui {
+    pub fn panel_height(&self) -> i32 {
+        if self.page == Main {
+            MAIN_HEIGHT
+        } else {
+            HEIGHT
+        }
+    }
+
     pub(super) fn hit(&mut self, c: &Canvas, a: Action, x: i32, y: i32, w: i32, h: i32, tip: &str) {
         self.hits.push(Hit {
             rect: c.rect(x, y, w, h),
@@ -315,19 +324,6 @@ impl Ui {
         );
         c.trash(251, 229, ink, hot);
         c.text("Очистить", 276, 218, 91, 38, 17, 700, ink, 0);
-        for (i, (s, on)) in [
-            ("Уведомления", self.pref.notify),
-            ("Подтверждать удаление", self.pref.confirm),
-            ("Автозагрузка", self.pref.startup),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let y = 268 + i as i32 * 33;
-            self.hit(c, Switch(i), 12, y, 376, 33, "");
-            c.label(s, 20, y, 300, 33, 16, WHITE);
-            c.switch(330, y + 4, *on, self.phase(Switch(i)));
-        }
     }
     fn settings_view(&mut self, c: &mut Canvas) {
         self.main_view(c);
@@ -356,43 +352,58 @@ impl Ui {
         } else {
             "Остановить проверку"
         };
-        for (i, (action, title, enabled)) in [
-            (if idle { Rescan } else { Stop }, check, true),
+        for (i, (action, title, enabled, toggle)) in [
+            (if idle { Rescan } else { Stop }, check, true, None),
             (
                 LastResult,
                 "Результат очистки",
                 idle && !self.result.is_empty(),
+                None,
             ),
-            (Driver, "Драйверы", idle && self.driver.is_none()),
-            (Logs, "Журналы приложений", idle),
-            (ToggleHangs, "Сообщать о зависаниях", idle),
+            (Driver, "Драйверы", idle && self.driver.is_none(), None),
+            (Logs, "Журналы приложений", idle, None),
+            (
+                ToggleHangs,
+                "Сообщать о зависаниях",
+                idle,
+                Some(self.pref.watch_hangs),
+            ),
+            (Switch(0), "Уведомления", true, Some(self.pref.notify)),
+            (
+                Switch(1),
+                "Подтверждать удаление",
+                true,
+                Some(self.pref.confirm),
+            ),
+            (Switch(2), "Автозагрузка", true, Some(self.pref.startup)),
         ]
         .into_iter()
         .enumerate()
         {
-            let y = 70 + i as i32 * 49;
+            let y = 62 + i as i32 * 33 + if toggle.is_some() { 8 } else { 0 };
             if enabled {
-                self.hit(c, action, 93, y, 293, 40, "");
+                self.hit(c, action, 93, y, 293, 33, "");
             }
             c.label(
                 title,
                 104,
                 y,
                 224,
-                40,
+                33,
                 16,
                 if enabled { WHITE } else { 0x81818a },
             );
-            if action == ToggleHangs {
-                c.switch(330, y + 8, self.pref.watch_hangs, self.phase(action));
+            if let Some(on) = toggle {
+                c.switch(330, y + 4, on, self.phase(action));
             } else if enabled {
-                c.line(366, y + 15, 371, y + 20, 1.7, LILAC);
-                c.line(371, y + 20, 366, y + 25, 1.7, LILAC);
+                c.line(366, y + 11, 371, y + 16, 1.7, LILAC);
+                c.line(371, y + 16, 366, y + 21, 1.7, LILAC);
             }
         }
-        c.line(104, 318, 378, 318, 1., 0x38383c);
-        self.hit(c, Quit, 93, 325, 293, 40, "");
-        c.label("Выйти из DustMew", 104, 325, 260, 40, 16, SOFT);
+        c.line(104, 198, 378, 198, 1., 0x38383c);
+        c.line(104, 338, 378, 338, 1., 0x38383c);
+        self.hit(c, Quit, 93, 340, 293, 32, "");
+        c.label("Выйти из DustMew", 104, 340, 260, 32, 16, SOFT);
     }
 
     fn logs_view(&mut self, c: &mut Canvas) {
@@ -808,7 +819,7 @@ impl Ui {
     }
 
     pub fn paint(&mut self, c: &mut Canvas) {
-        let h = HEIGHT;
+        let h = self.panel_height();
         self.hits.clear();
         self.popup_bounds = None;
         c.fill(0, 0, WIDTH, h, 0, 0x737378);

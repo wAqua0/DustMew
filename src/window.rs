@@ -441,7 +441,7 @@ pub unsafe fn run() {
         0,
         0,
         view::WIDTH,
-        view::HEIGHT,
+        view::MAIN_HEIGHT,
         null_mut(),
         null_mut(),
         instance,

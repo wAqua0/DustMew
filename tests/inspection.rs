@@ -6,7 +6,7 @@ use windows_sys::Win32::Graphics::GdiPlus as gp;
 
 unsafe fn capture(ui: &mut ui::Ui, name: &str) -> io::Result<()> {
     let dc = GetDC(null_mut());
-    let mut canvas = draw::Canvas::new(dc, view::WIDTH, view::HEIGHT, 1.);
+    let mut canvas = draw::Canvas::new(dc, view::WIDTH, ui.panel_height(), 1.);
     ReleaseDC(null_mut(), dc);
     ui.paint(&mut canvas);
     let mut count = 0;
