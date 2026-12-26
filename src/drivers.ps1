@@ -120,12 +120,27 @@ $driverEngine = {
         return $index
     }
 
-    function Test-DriverUpgrade($device, $next, $date, $prev) {
+    function Get-DriverPackageKind([string]$title, [string]$filename) {
+        # Use the package identity only. Descriptions can link to optional Store apps.
+        # These labels never grant trust or supply switches to an elevated process.
+        $name = ("$title $filename" -replace '[_-]+',' ' -replace '\s+',' ').Trim()
+        if ($name -match 'MyASUS|Lenovo ?(Commercial ?)?Vantage|HP ?Support ?Assistant|SupportAssist|Dell Command (Update|Configure)|Armoury Crate (&|Installer)|Microsoft Store' -or
+            $name -match '\bdrivers? (and|with|\+|&|/) (applications?|apps?|software|utilities|utility|control panel|suite)\b' -or
+            $name -match '\b(software|applications?|utilities) (and|&|\+) drivers?\b|драйвер\w* (и|с|\+) (приложени|утилит|ПО\b)') {
+            return 'Companion'
+        }
+        if ($name -match '\bdrivers? only\b|\bonly drivers?\b|\bтолько драйвер\w*\b') { return 'DriverOnly' }
+        return 'Standard'
+    }
+
+    function Test-DriverUpgrade($device, $next, $date, $prev, $kind) {
+        if ($kind -eq 'Companion') { return $false }
         if ($device.Code -notin 0,28 -or $device.Class -eq 'Firmware') { return $false }
         if (!$device.Missing) {
             $old = $device.Version -as [version]
             if (!$old -or !$device.Date -or $old -ge $next -or $device.Date.ToUniversalTime().Date -gt $date) { return $false }
         }
+        if ($prev -and $prev.Kind -ne $kind) { return $kind -eq 'DriverOnly' }
         return !$prev -or $prev.Date -lt $date -or ($prev.Date -eq $date -and $prev.Version -lt $next)
     }
 
@@ -139,6 +154,7 @@ $driverEngine = {
             foreach ($file in $group.Files) {
                 if (!(Test-AsusPackage $file $pc.Build)) { continue }
                 if ($group.Name -eq 'Software and Utility' -and $file.ExeModule -notmatch '^(ASUSSystemControlInterface|ArmouryCrateControlInterface)') { continue }
+                $kind = Get-DriverPackageKind $file.Title ([IO.Path]::GetFileName($file.DownloadUrl.Global))
                 foreach ($inf in $file.HardwareInfoList) {
                     if (!$inf.hardwareid -or !$index.ContainsKey($inf.hardwareid)) { continue }
                     $next = $inf.version -as [version]
@@ -146,9 +162,10 @@ $driverEngine = {
                     if (!$next -or $next.Revision -lt 0 -or ![datetime]::TryParseExact($inf.date,'MM-dd-yyyy',
                         [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)) { continue }
                     foreach ($device in $index[$inf.hardwareid]) {
-                        if (!(Test-DriverUpgrade $device $next $date $best[$device.Key])) { continue }
+                        if (!(Test-DriverUpgrade $device $next $date $best[$device.Key] $kind)) { continue }
                         $best[$device.Key] = [pscustomobject]@{
                             Vendor = 'ASUS'
+                            Kind = $kind
                             Device = $device
                             Hardware = $inf.hardwareid
                             Version = $next
@@ -283,6 +300,7 @@ $driverEngine = {
                 "$direct /SP- /VERYSILENT /NORESTART /SUPPRESSMSGBOXES",
                 "$direct /SP- /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=%PACKAGEPATH%\tmp") { continue }
             $driver = $p.DetectInstall._Driver
+            $kind = Get-DriverPackageKind ($p.SelectSingleNode('Title').InnerText) $file.Name
             if ($driver.Version -notmatch '^(\d+\.\d+\.\d+\.\d+)\^\z') { continue }
             $next = $Matches[1] -as [version]
             $date = [datetime]::MinValue
@@ -291,10 +309,10 @@ $driverEngine = {
             foreach ($id in $driver.SelectNodes('HardwareID')) {
                 if (!$index.ContainsKey($id.InnerText)) { continue }
                 foreach ($device in $index[$id.InnerText]) {
-                    if (!(Test-DriverUpgrade $device $next $date $best[$device.Key]) -or
+                    if (!(Test-DriverUpgrade $device $next $date $best[$device.Key] $kind) -or
                         !(Test-LenovoRule $p.Dependencies.And $pc $device $os)) { continue }
                     $best[$device.Key] = [pscustomobject]@{
-                        Vendor='Lenovo'; Device=$device; Hardware=$id.InnerText; Version=$next; Date=$date
+                        Vendor='Lenovo'; Device=$device; Hardware=$id.InnerText; Version=$next; Date=$date; Kind=$kind
                         Model=$model; Machine=$pc.Model; Bios=$pc.Bios; Build=$pc.Build; Wizard=$wizard
                         Allow259=($p.Install.rc -split ',') -contains '259'
                         Path=[uri]::new([uri]$entry.Location,$file.Name).AbsolutePath; Hash=$file.CRC; Size=[long]$file.Size
@@ -392,10 +410,11 @@ $driverEngine = {
             if (!$p -or !$next -or $next.Revision -lt 0 -or $next -ne ($p.Version -as [version]) -or
                 ![datetime]::TryParseExact($row.DriverDate,'MM/dd/yyyy',[Globalization.CultureInfo]::InvariantCulture,
                 [Globalization.DateTimeStyles]::None,[ref]$date)) { continue }
+            $kind = Get-DriverPackageKind $p.Name $p.Id
             foreach ($device in $index[$id]) {
-                if (!(Test-DriverUpgrade $device $next $date $best[$device.Key])) { continue }
+                if (!(Test-DriverUpgrade $device $next $date $best[$device.Key] $kind)) { continue }
                 $best[$device.Key] = [pscustomobject]@{
-                    Vendor='HP'; Device=$device; Hardware=$id; Version=$next; Date=$date; Wizard=$true
+                    Vendor='HP'; Device=$device; Hardware=$id; Version=$next; Date=$date; Wizard=$true; Kind=$kind
                     Model=$model; Machine=$pc.Model; Build=$pc.Build; Path=([uri]("https://" + $p.Url)).AbsolutePath
                     Hash=$p.SHA256; Size=[long]$p.Size
                 }
@@ -438,6 +457,7 @@ $driverEngine = {
             $date = [datetime]::MinValue
             if (!$next -or $next.Revision -lt 0 -or ![datetime]::TryParseExact($p.releaseDate,'MMMM d, yyyy',
                 [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)) { continue }
+            $kind = Get-DriverPackageKind $p.Name.Display.InnerText ([IO.Path]::GetFileName($p.path))
             foreach ($pci in $p.SelectNodes('SupportedDevices/Device/PCIInfo')) {
                 $id = "PCI\VEN_$($pci.vendorID)&DEV_$($pci.deviceID)"
                 if ($pci.subDeviceID -or $pci.subVendorID) {
@@ -446,10 +466,10 @@ $driverEngine = {
                 }
                 foreach ($match in $index[$id]) {
                     $device = $match.Device
-                    if (!(Test-DriverUpgrade $device $next $date $best[$device.Key])) { continue }
+                    if (!(Test-DriverUpgrade $device $next $date $best[$device.Key] $kind)) { continue }
                     $best[$device.Key] = [pscustomobject]@{
                         Vendor='Dell'; Model=$model; Machine=$pc.Model; Edition=$pc.Edition; Build=$pc.Build
-                        Device=$device; Hardware=$match.Hardware; Version=$next; Date=$date
+                        Device=$device; Hardware=$match.Hardware; Version=$next; Date=$date; Kind=$kind
                         Path='/'+$p.path; Size=[long]$p.size; Product=$p.Name.Display.InnerText
                     }
                 }
@@ -781,7 +801,7 @@ $driverEngine = {
                 try {
                     [void][IO.Directory]::CreateDirectory($dir)
                     foreach ($target in $group.Group) {
-                        Write-DriverEvent $target "$($item.Vendor) $($item.Path)"
+                        Write-DriverEvent $target "$($item.Vendor) $($item.Path) Package=$($item.Kind)"
                         Send-Status $queue $target "Подключение к $($item.Vendor)" -Activity 'busy'
                     }
                     Save-Driver $item $path $queue $group.Group

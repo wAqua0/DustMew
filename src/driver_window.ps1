@@ -342,6 +342,9 @@ function Show-Question($phase, $summary = '') {
     } else {
         $ui.Question.Text = if ($state.Done) { "Повторить установку ($($state.Pending.Count))?" } else { "Установить драйверы ($($state.Pending.Count))?" }
         $ui.Notice.Text = "Источник: $($state.Pending[0].Vendor). Windows запросит права администратора. Экран или сеть могут ненадолго отключиться."
+        if ($state.Pending.Kind -contains 'Standard') {
+            $ui.Notice.Text += ' Если установщик предложит дополнительные приложения, их можно пропустить.'
+        }
         if ($state.Done) { $ui.Notice.Text = ($state.Pending.Device.Name -join ', ') + '. ' + $ui.Notice.Text }
         $ui.Cancel.Content = 'Отмена'
         $ui.Accept.Content = 'Установить'

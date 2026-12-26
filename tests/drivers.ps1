@@ -87,6 +87,28 @@ $catalog = @{ Model=$pc.Board; Obj=@(@{Name='Networking';Files=@($file,$other,$f
 $offers = @(Find-AsusDrivers $pc $catalog)
 Assert-Driver ($offers.Count -eq 2 -and $offers[0].Device.Missing) 'Missing or duplicate match'
 Assert-Driver ($offers[1].Version -eq [version]'1.0.0.10') 'Numeric version comparison'
+& {
+    $standard = $file.PSObject.Copy()
+    $standard | Add-Member NoteProperty Title 'ASUS System Control Interface v3'
+    $standard.Description += ' MyASUS https://www.microsoft.com/store/apps/9N7R5S6B0ZZH'
+    $only = $standard.PSObject.Copy()
+    $only.Title = 'Network Driver Only'
+    $only.sha256 = 'D'*64
+    $app = $standard.PSObject.Copy()
+    $app.Title = 'MyASUS'
+    $group = @{Name='Networking';Files=@($app)}
+    $inputCatalog = @{Model=$pc.Board;Obj=@($group)}
+    Assert-Driver (@(Find-AsusDrivers $pc $inputCatalog).Count -eq 0) 'Companion app offered as a driver'
+    $group.Files = @($standard)
+    Assert-Driver (@(Find-AsusDrivers $pc $inputCatalog).Count -eq 1) 'Optional Store link blocked a valid driver'
+    foreach ($pair in @($standard,$only),@($only,$standard)) {
+        $group.Files = $pair
+        $chosen = @(Find-AsusDrivers $pc $inputCatalog)
+        Assert-Driver ($chosen.Count -eq 1 -and $chosen[0].Hash -eq $only.sha256) 'Driver-only preference depended on order'
+    }
+    $only.comboPackage = $true
+    Assert-Driver ((Find-AsusDrivers $pc $inputCatalog).Hash -eq $standard.sha256) 'Driver-only label bypassed combo filter'
+}
 Assert-Driver (!(Test-AsusPackage $file 22631)) 'Unsupported Windows build'
 Assert-Driver (!(Test-AsusPackage $file 19045)) 'Wrong OS'
 $win10 = $file.PSObject.Copy()
@@ -165,6 +187,8 @@ foreach ($hash in ('0'*64),(Get-FileHash -LiteralPath $testFile).Hash) {
     $report=Get-DriverReport
     Assert-Driver ($report.Updates.Count -eq 1 -and $report.Updates[0].Vendor -eq 'HP' -and $report.Updates[0].Wizard) 'HP routing and missing driver'
     Confirm-DriverTarget $report.Updates[0] $pc
+    $bundle = [xml]$hpXml.Replace('<Category>', '<Name>HP Support Assistant</Name><Category>')
+    Assert-Driver (@(Find-HpDrivers $pc $bundle).Count -eq 0) 'HP companion offered'
     foreach ($pair in @('880D','880E'),@('HP Test','HP Test Plus'),@('26100','19045'),@('64-bit','32-bit'),
         @('ftp.hp.com','ftp.hp.com.invalid'),@('sp123456.exe','sp987654.exe'),@('Driver - Chipset','BIOS'),
         @('1.2.3.4</Version>','1.2.3.5</Version>'),@('TEST1234','TEST123')) {
@@ -189,6 +213,7 @@ $dellXml = @'
 $dellOffers=@(Find-DellDrivers $dell ([xml]$dellXml))
 Assert-Driver ($dellOffers.Count -eq 1 -and $dellOffers[0].Vendor -eq 'Dell') 'Dell PCI subsystem match'
 Confirm-DriverTarget $dellOffers[0] $dell
+Assert-Driver (@(Find-DellDrivers $dell ([xml]$dellXml.Replace('Sensor,','Sensor Driver and Applications,'))).Count -eq 0) 'Dell application bundle offered'
 foreach ($pair in @('0ABC','0DEF'),@('W21P4','W10P4'),@('W21P4','W21H4'),@('x64','arm64'),@('1111','2222'),
     @('DRVR','BIOS'),@('FOLDER1234M','../other'),@('1.0.0.10','1.0.0.8'),@('</Device>','<Dependency/></Device>')) {
     Assert-Driver (@(Find-DellDrivers $dell ([xml]$dellXml.Replace($pair[0],$pair[1]))).Count -eq 0) "Invalid Dell package $($pair[0])"
@@ -215,6 +240,11 @@ $xml=$xml.Replace('HASH','C'*64)
 $bytes=[Text.Encoding]::UTF8.GetBytes($xml)
 $entry=@{Location='https://download.lenovo.com/pccbbs/mobiles/test_2_.xml';Package=(Read-LenovoXml $bytes).Package}
 $lc=@{Model='20W0';OS='Win11';Packages=@($entry,$entry)}
+& {
+    $withApp = ([xml]$xml.Replace('<Vendor>', '<Title><Desc id="EN">Lenovo Vantage</Desc></Title><Vendor>')).Package
+    $inputCatalog = @{Model='20W0';OS='Win11';Packages=@(@{Location=$entry.Location;Package=$withApp})}
+    Assert-Driver (@(Find-LenovoDrivers $lenovo $inputCatalog).Count -eq 0) 'Lenovo utility offered'
+}
 $lo=@(Find-LenovoDrivers $lenovo $lc)
 Assert-Driver ($lo.Count -eq 2 -and $lo[0].Device.Missing -and $lo[1].Vendor -eq 'Lenovo' -and !$lo[1].Wizard -and
     $lo[1].Path -eq '/pccbbs/mobiles/test.exe' -and $lo[1].Version -eq [version]'1.0.0.10') 'Lenovo matching or deduplication'
@@ -308,6 +338,7 @@ Click-Button $ui.Inventory
 Assert-Driver ($state.Checks[1].IsChecked -and $ui.Install.IsEnabled) 'Inventory lost selection'
 Click-Button $ui.Install
 Assert-Driver ($state.Pending.Count -eq 1 -and $state.Phase -eq 'confirm') 'Selection changed'
+Assert-Driver ($ui.Notice.Text -match 'дополнительные приложения') 'Missing optional app guidance'
 Dismiss-DriverPopup
 Assert-Driver (!$state.Busy -and $ui.Main.IsEnabled -and $state.Checks[1].IsChecked) 'Click outside lost driver selection or started work'
 Click-Button $ui.Install
