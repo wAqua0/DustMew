@@ -113,7 +113,7 @@ foreach ($uri in 'http://www.asus.com/','https://dlcdnets.asus.com.invalid/','ht
 }
 $testFile = [IO.Path]::Combine([Environment]::SystemDirectory,'where.exe')
 foreach ($hash in ('0'*64),(Get-FileHash -LiteralPath $testFile).Hash) {
-    foreach ($vendor in 'ASUS','Lenovo','HP') {
+    foreach ($vendor in 'ASUS','Lenovo','HP','Dell') {
         $rejected=$false
         try { Assert-DriverSignature $testFile $hash $vendor } catch { $rejected=$true }
         Assert-Driver $rejected "Bad checksum or non-$vendor signature accepted"
@@ -146,6 +146,25 @@ foreach ($hash in ('0'*64),(Get-FileHash -LiteralPath $testFile).Hash) {
         catch { if ($_.Exception.Message -ne 'Каталог HP не подходит.') { throw } }
         Assert-Driver (!$count) "Wrong HP offer $($pair[0])"
     }
+}
+$dell=[pscustomobject]@{Maker='Dell Inc.'; Sku='0ABC'; Model='Dell Test'; Build=26100; Edition=48; X64=$true; Devices=@($device,$unknown)}
+$dellXml = @'
+<Manifest baseLocation="downloads.dell.com">
+ <SoftwareComponent path="FOLDER1234M/1/Sensor_WIN64_1.0.0.10_A00.EXE" size="42" packageType="LW64" vendorVersion="1.0.0.10" releaseDate="May 1, 2025">
+  <Name><Display lang="en">Sensor,1.0.0.10,A00</Display></Name>
+  <ComponentType value="DRVR"/>
+  <SupportedSystems><Brand><Model systemID="0ABC"/></Brand></SupportedSystems>
+  <SupportedOperatingSystems><OperatingSystem osCode="W21P4" osArch="x64"/></SupportedOperatingSystems>
+  <SupportedDevices><Device><PCIInfo vendorID="1234" deviceID="5678" subVendorID="1111" subDeviceID="0000"/></Device></SupportedDevices>
+ </SoftwareComponent>
+</Manifest>
+'@
+$dellOffers=@(Find-DellDrivers $dell ([xml]$dellXml))
+Assert-Driver ($dellOffers.Count -eq 1 -and $dellOffers[0].Vendor -eq 'Dell') 'Dell PCI subsystem match'
+Confirm-DriverTarget $dellOffers[0] $dell
+foreach ($pair in @('0ABC','0DEF'),@('W21P4','W10P4'),@('W21P4','W21H4'),@('x64','arm64'),@('1111','2222'),
+    @('DRVR','BIOS'),@('FOLDER1234M','../other'),@('1.0.0.10','1.0.0.8'),@('</Device>','<Dependency/></Device>')) {
+    Assert-Driver (@(Find-DellDrivers $dell ([xml]$dellXml.Replace($pair[0],$pair[1]))).Count -eq 0) "Invalid Dell package $($pair[0])"
 }
 $lenovo = [pscustomobject]@{
     Maker='LENOVO'; Model='20W0CTO1WW'; Bios='N34ET01W'; X64=$true; Build=26100
@@ -341,6 +360,13 @@ function Invoke-Simulation($targets) {
     Install-DriverSelection $targets $q
 }
 & {
+    $pc=$dell
+    foreach ($code in 0,1,2,3,4,5,6,8,9999) {
+        $sim.Exit=$code
+        $run=Invoke-Simulation $dellOffers
+        Assert-Driver ($run.Completed -eq [int]($code -in 0,2,6) -and $run.Restart -eq ($code -eq 2) -and
+            $run.Restarting -eq ($code -eq 6)) "Dell exit code $code"
+    }
     $pc=$lenovo
     $sim.Exit=259
     $run=Invoke-Simulation $lo

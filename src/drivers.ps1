@@ -3,10 +3,10 @@ $driverEngine = {
     $ErrorActionPreference = 'Stop'
 
     function Get-Hardware {
-        $pc = Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model,PCSystemType
+        $pc = Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model,PCSystemType,SystemSKUNumber
         $board = Get-CimInstance Win32_BaseBoard -Property Product,Manufacturer | Select-Object -First 1
         $cpu = Get-CimInstance Win32_Processor -Property Name,Architecture | Select-Object -First 1
-        $os = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,ProductType
+        $os = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,ProductType,OperatingSystemSKU
         $signed = @{}
         foreach ($d in Get-CimInstance Win32_PnPSignedDriver -Property DeviceID,DriverVersion,DriverDate,InfName) {
             if ($d.DeviceID) { $signed[$d.DeviceID] = $d }
@@ -32,6 +32,8 @@ $driverEngine = {
         [pscustomobject]@{
             Maker = $pc.Manufacturer
             Model = $pc.Model
+            Sku = $pc.SystemSKUNumber
+            Edition = $os.OperatingSystemSKU
             Bios = $(if ($pc.Manufacturer -eq 'LENOVO') {
                 (Get-CimInstance Win32_BIOS -Property SMBIOSBIOSVersion -ErrorAction SilentlyContinue).SMBIOSBIOSVersion
             })
@@ -64,7 +66,7 @@ $driverEngine = {
 
     function Open-DriverResponse([uri]$uri) {
         if ($uri.Scheme -ne 'https' -or !$uri.IsDefaultPort -or $uri.UserInfo -or
-            $uri.Host -notin 'www.asus.com','dlcdnets.asus.com','download.lenovo.com','hpia.hpcloud.hp.com','ftp.hp.com') { throw 'Недопустимый источник.' }
+            $uri.Host -notin 'www.asus.com','dlcdnets.asus.com','download.lenovo.com','hpia.hpcloud.hp.com','ftp.hp.com','downloads.dell.com') { throw 'Недопустимый источник.' }
         $request = [Net.HttpWebRequest]::Create($uri)
         $request.AllowAutoRedirect = $false
         $request.Timeout = 20000
@@ -402,6 +404,60 @@ $driverEngine = {
         $best.Values | Sort-Object @{Expression={$_.Device.Missing};Descending=$true}, @{Expression={$_.Device.Name}}
     }
 
+    function Get-DellModel($pc) {
+        if ($pc.Maker -in 'Dell Inc.','Dell','Dell Computer Corporation' -and $pc.Model -and $pc.Sku -match '^[A-F0-9]{4}\z') {
+            return $pc.Sku.ToUpperInvariant()
+        }
+    }
+
+    function Find-DellDrivers($pc, $catalog) {
+        $model = Get-DellModel $pc
+        $edition = if ($pc.Edition -in 48,49) { 'P4' } elseif ($pc.Edition -in 98,99,100,101) { 'H4' }
+        if (!$model -or !$pc.X64 -or $pc.Build -lt 19042 -or !$edition -or $catalog.Manifest.baseLocation -ne 'downloads.dell.com') {
+            throw 'Каталог Dell не подходит.'
+        }
+        $osCode = if ($pc.Build -ge 22000) { "W21$edition" } else { "W10$edition" }
+        $best = @{}
+        # Windows can include revision and subsystem suffixes even for a generic PCI match.
+        $index = @{}
+        foreach ($device in $pc.Devices) {
+            foreach ($id in $device.Ids) {
+                if ($id -match '^(PCI\\VEN_[A-F0-9]{4}&DEV_[A-F0-9]{4})(&SUBSYS_[A-F0-9]{8})?(?:&|$)') {
+                    $pair = @{ Device=$device; Hardware=$id }
+                    $index[$Matches[1]] += @($pair)
+                    if ($Matches[2]) { $index[$Matches[1]+$Matches[2]] += @($pair) }
+                }
+            }
+        }
+        $query = "/Manifest/SoftwareComponent[ComponentType/@value='DRVR' and @packageType='LW64' and SupportedSystems/Brand/Model/@systemID='$model' and SupportedOperatingSystems/OperatingSystem[@osArch='x64' and @osCode='$osCode']]"
+        foreach ($p in $catalog.SelectNodes($query)) {
+            if ($p.path -notmatch '^FOLDER[A-Z0-9]+/\d+/[A-Z0-9_-][A-Z0-9_.-]*_WIN64_[A-Z0-9_.-]+\.exe\z' -or
+                $p.path -match 'firmware|BIOS|RAID|flash' -or $p.size -notmatch '^[1-9]\d{0,9}\z' -or [long]$p.size -gt 3GB -or
+                $p.SelectSingleNode('.//Dependency') -or !$p.Name.Display.InnerText) { continue }
+            $next = $p.vendorVersion -as [version]
+            $date = [datetime]::MinValue
+            if (!$next -or $next.Revision -lt 0 -or ![datetime]::TryParseExact($p.releaseDate,'MMMM d, yyyy',
+                [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)) { continue }
+            foreach ($pci in $p.SelectNodes('SupportedDevices/Device/PCIInfo')) {
+                $id = "PCI\VEN_$($pci.vendorID)&DEV_$($pci.deviceID)"
+                if ($pci.subDeviceID -or $pci.subVendorID) {
+                    if ($pci.subDeviceID -notmatch '^[A-F0-9]{4}\z' -or $pci.subVendorID -notmatch '^[A-F0-9]{4}\z') { continue }
+                    $id += "&SUBSYS_$($pci.subDeviceID)$($pci.subVendorID)"
+                }
+                foreach ($match in $index[$id]) {
+                    $device = $match.Device
+                    if (!(Test-DriverUpgrade $device $next $date $best[$device.Key])) { continue }
+                    $best[$device.Key] = [pscustomobject]@{
+                        Vendor='Dell'; Model=$model; Machine=$pc.Model; Edition=$pc.Edition; Build=$pc.Build
+                        Device=$device; Hardware=$match.Hardware; Version=$next; Date=$date
+                        Path='/'+$p.path; Size=[long]$p.size; Product=$p.Name.Display.InnerText
+                    }
+                }
+            }
+        }
+        $best.Values | Sort-Object @{Expression={$_.Device.Missing};Descending=$true}, @{Expression={$_.Device.Name}}
+    }
+
     function Get-DriverReport {
         $pc = Get-Hardware
         $model = Get-AsusModel $pc
@@ -416,9 +472,16 @@ $driverEngine = {
             $vendor = 'HP'
             $model = Get-HpModel $pc
         }
+        if (!$model) {
+            $vendor = 'Dell'
+            $model = Get-DellModel $pc
+        }
         if ($model -and $pc.X64 -and $pc.Build -ge 19042) {
             try {
-                if ($vendor -eq 'HP') {
+                if ($vendor -eq 'Dell') {
+                    $catalog = Read-SignedCatalog 'https://downloads.dell.com/catalog/CatalogPC.cab' 'CatalogPC' 'Dell Technologies Inc.'
+                    $updates = @(Find-DellDrivers $pc $catalog)
+                } elseif ($vendor -eq 'HP') {
                     $catalog = Get-HpCatalog $pc
                     $updates = @(Find-HpDrivers $pc $catalog)
                 } elseif ($vendor -eq 'Lenovo') {
@@ -451,6 +514,7 @@ $driverEngine = {
             'ASUS' { 'https://dlcdnets.asus.com' }
             'Lenovo' { 'https://download.lenovo.com' }
             'HP' { 'https://ftp.hp.com' }
+            'Dell' { 'https://downloads.dell.com' }
             default { throw 'Недопустимый источник.' }
         }
         $response = Open-DriverResponse ($origin + $item.Path)
@@ -477,10 +541,16 @@ $driverEngine = {
         } finally { $response.Dispose() }
     }
 
-    function Assert-DriverSignature($path, $hash, $vendor) {
-        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hash) { throw 'Не совпадает SHA-256.' }
-        $publisher = @{ ASUS='ASUSTeK COMPUTER INC.'; Lenovo='Lenovo'; HP='HP Inc.' }[$vendor]
+    function Assert-DriverSignature($path, $hash, $vendor, $item) {
+        $publisher = @{ ASUS='ASUSTeK COMPUTER INC.'; Lenovo='Lenovo'; HP='HP Inc.'; Dell='Dell Technologies Inc.' }[$vendor]
         Assert-Publisher $path $publisher
+        if ($vendor -eq 'Dell') {
+            # CatalogPC has no SHA-256. Bind the signed DUP's identity to the signed catalog.
+            $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($path)
+            if ($info.OriginalFilename.Trim() -ne 'DUPFramework.exe' -or ($info.ProductVersion.Trim() -as [version]) -ne $item.Version -or
+                ($info.ProductName -replace '\s','') -ne ($item.Product -replace '\s','') -or
+                [IO.FileInfo]::new($path).Length -ne $item.Size) { throw 'Пакет Dell не совпадает с каталогом.' }
+        } elseif ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hash) { throw 'Не совпадает SHA-256.' }
         # A signed Windows installer may itself be x86 on an x64 system.
         $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($path))
         try {
@@ -499,6 +569,7 @@ $driverEngine = {
             'ASUS' { (Get-AsusModel $pc) -eq $item.Model }
             'Lenovo' { (Get-LenovoModel $pc) -eq $item.Model -and $pc.Model -eq $item.Machine -and $pc.Bios -eq $item.Bios }
             'HP' { (Get-HpModel $pc) -eq $item.Model -and $pc.Model -eq $item.Machine }
+            'Dell' { (Get-DellModel $pc) -eq $item.Model -and $pc.Model -eq $item.Machine -and $pc.Edition -eq $item.Edition }
             default { $false }
         }
         if (!$match -or !$pc.X64 -or $pc.Build -ne $item.Build -or
@@ -515,7 +586,9 @@ $driverEngine = {
         $run.FileName = $path
         $run.WorkingDirectory = [IO.Path]::GetDirectoryName($path)
         # Inno Setup otherwise returns 0 even when it needs a restart.
-        if ($vendor -in 'ASUS','Lenovo') {
+        if ($vendor -eq 'Dell') {
+            $run.Arguments = '/s'
+        } elseif ($vendor -in 'ASUS','Lenovo') {
             $run.Arguments = '/NORESTART /RESTARTEXITCODE=3010'
             if (!$wizard) { $run.Arguments += ' /SUPPRESSMSGBOXES /VERYSILENT' }
         }
@@ -603,6 +676,21 @@ $driverEngine = {
             }
             $code = Start-DriverPackage $package.Path $targets[0].Wizard $targets[0].Vendor
             foreach ($target in $targets) { Write-DriverEvent $target "ExitCode=$code" }
+            if ($targets[0].Vendor -eq 'Dell') {
+                # Translate only documented Dell Update Package results.
+                if ($code -eq 2) { $code = 3010 }
+                elseif ($code -eq 6) { $code = 1641 }
+                elseif ($code -ne 0) {
+                    $reason = switch ($code) {
+                        3 { 'Версия уже установлена или новее.' }
+                        4 { 'Не выполнены условия установки драйвера.' }
+                        5 { 'Пакет не подходит для этой системы.' }
+                        default { 'Установка не подтверждена.' }
+                    }
+                    foreach ($target in $targets) { Set-DriverResult $target Failed "Dell: $reason Код $code." ($code -eq 1) }
+                    return
+                }
+            }
             $accepted = $code -in 0,3010,1641 -or ($code -eq 259 -and $targets[0].Allow259)
             if (!$accepted) {
                 if ($code -eq 8 -and $targets[0].Vendor -in 'ASUS','Lenovo') { $result.Restart = $true }
@@ -652,7 +740,7 @@ $driverEngine = {
         $packages = @()
         try {
             # Finish network I/O before any driver can disconnect the adapter.
-            foreach ($group in $selection | Group-Object Hash) {
+            foreach ($group in $selection | Group-Object { if ($_.Vendor -eq 'Dell') { $_.Path } else { $_.Hash } }) {
                 $item = $group.Group[0]
                 $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'DustMew-' + [guid]::NewGuid().ToString('N'))
                 $path = [IO.Path]::Combine($dir,[IO.Path]::GetFileName($item.Path))
@@ -662,16 +750,17 @@ $driverEngine = {
                 try {
                     [void][IO.Directory]::CreateDirectory($dir)
                     foreach ($target in $group.Group) {
-                        Write-DriverEvent $target "$($item.Vendor) $($item.Path) SHA256=$($item.Hash)"
+                        Write-DriverEvent $target "$($item.Vendor) $($item.Path)"
                         Send-Status $queue $target "Подключение к $($item.Vendor)" -Activity 'busy'
                     }
                     Save-Driver $item $path $queue $group.Group
                     $stage = 'Проверка файла'
                     Send-Status $queue $group.Group $stage -Activity 'busy'
                     $package.Lock = [IO.File]::Open($path,'Open','Read','Read')
-                    Assert-DriverSignature $path $item.Hash $item.Vendor
+                    Assert-DriverSignature $path $item.Hash $item.Vendor $item
+                    $digest = if ($item.Hash) { $item.Hash } else { (Get-FileHash -LiteralPath $path).Hash }
                     foreach ($target in $group.Group) {
-                        Write-DriverEvent $target "Подпись и SHA-256 проверены. Bytes=$($package.Lock.Length)"
+                        Write-DriverEvent $target "Подпись проверена. SHA256=$digest Bytes=$($package.Lock.Length)"
                         Send-Status $queue $target 'Файл проверен'
                     }
                     $package.Ready = $true
