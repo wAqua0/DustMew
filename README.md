@@ -11,12 +11,12 @@
 
 <p align="center">
   <strong>Windows x64</strong> &nbsp;
-  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.exe">DustMew.exe</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.zip">DustMew.zip</a><br>
+  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.3.0/DustMew.exe">DustMew.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.3.0/DustMew.zip">DustMew.zip</a><br>
   <strong>Windows ARM64</strong> &nbsp;
-  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.arm64.exe">DustMew.arm64.exe</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.arm64.zip">DustMew.arm64.zip</a>
-  <br><sub>DustMew 1.2.0 · Без установки</sub>
+  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.3.0/DustMew.arm64.exe">DustMew.arm64.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.3.0/DustMew.arm64.zip">DustMew.arm64.zip</a>
+  <br><sub>DustMew 1.3.0 · Без установки</sub>
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 
 ## 🐾 Как пользоваться
 
-1. Скачайте x64 для компьютера с процессором Intel или AMD, ARM64 для Windows на ARM. Запустите файл и нажмите на кота рядом с часами. Если его не видно, откройте скрытые значки. Оранжевая точка означает, что есть файлы для очистки.
+1. Скачайте x64 для компьютера с процессором Intel или AMD, ARM64 для Windows на ARM. Запустите файл и нажмите на кота рядом с часами. Если его не видно, откройте скрытые значки.
 2. Откройте «Кэш приложений», чтобы узнать, сколько места занимает каждая программа. DustMew автоматически учитывает временные копии файлов поддерживаемых приложений. Остальные группы можно включать отдельно.
 3. Нажмите «Очистить». По умолчанию DustMew покажет список и общую сумму. Выберите «Удалить файлы» или нажмите `Esc`, чтобы отменить действие.
 
@@ -126,10 +126,10 @@ Get-FileHash .\DustMew.exe -Algorithm SHA256
 
 | Файл | SHA-256 |
 | --- | --- |
-| `DustMew.exe` | `D18DCD2E86C88E555050228509CBF79D2DBEB316328C88F26144CBBC1AAF2CB1` |
-| `DustMew.arm64.exe` | `4D28027C900E955546322AAF8970E9E0AE266243F9BD6196401BBB20A8B0EFE9` |
-| `DustMew.zip` | `38B9D5E40178B1258655EB8F7C22E2116869602227095236B9D603E44EA8CCAF` |
-| `DustMew.arm64.zip` | `0C44CDA8D416C97D62322FA2304CF2144B42561DC93C76C1EDAAA708F5E90F0B` |
+| `DustMew.exe` | `DFE5C039ABD9A20ACD3BAB493AAE39D8E27A6978E5CF1BA62F59D6B5F46A6205` |
+| `DustMew.arm64.exe` | `55866F942669202DEECA7975F4FFE4D12DEA54866302F3FFC0D8CB78EFFE2B04` |
+| `DustMew.zip` | `F09CC438F24FF00D2096F683B35118869479CAB92991218950289B101885221C` |
+| `DustMew.arm64.zip` | `C4BA3ADC0D934FC5A04DABA0C8E23B9137B330A3F21587F1864E3B85D46ABA30` |
 
 </details>
 

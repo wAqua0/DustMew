@@ -1,7 +1,7 @@
 {
-  "version": "1.2.0",
-  "build": 5,
-  "notes": "Версии для Windows x64 и ARM64\nОбновления учитывают тип процессора",
-  "sha256": "D18DCD2E86C88E555050228509CBF79D2DBEB316328C88F26144CBBC1AAF2CB1",
-  "sha256_arm64": "4D28027C900E955546322AAF8970E9E0AE266243F9BD6196401BBB20A8B0EFE9"
+  "version": "1.3.0",
+  "build": 6,
+  "notes": "Очистка корзины и выбор папок журналов\nИндикатор размера и выход из трея",
+  "sha256": "DFE5C039ABD9A20ACD3BAB493AAE39D8E27A6978E5CF1BA62F59D6B5F46A6205",
+  "sha256_arm64": "55866F942669202DEECA7975F4FFE4D12DEA54866302F3FFC0D8CB78EFFE2B04"
 }
