@@ -124,7 +124,10 @@ function Update-Buttons {
     $n = @($state.Checks | Where-Object IsChecked).Count
     $ui.Count.Text = "Выбрано: $n"
     $can = !$state.Busy -and !$state.Done
-    $ui.Install.IsEnabled = $can -and $n -gt 0
+    $ui.Install.Content = if ($state.Done) { 'Повторить установку' } else { 'Установить выбранные' }
+    $ui.Install.Visibility = if ($state.Done -and !$state.Retry.Count) { 'Collapsed' } else { 'Visible' }
+    $ui.Install.IsEnabled = ($can -and $n -gt 0) -or (!$state.Busy -and $state.Done -and $state.Retry.Count -gt 0)
+    $ui.All.Visibility = if ($state.Done) { 'Collapsed' } else { 'Visible' }
     $ui.All.IsEnabled = $can -and $state.Checks.Count -gt 0
     $ui.Refresh.IsEnabled = !$state.Busy
     $ui.Rows.IsEnabled = !$state.Busy -and !$state.Done
@@ -174,7 +177,7 @@ function Add-DeviceRow($device, $offer) {
     $detail.Text = $version
     if ($offer) {
         $detail.Text = "$version   →   $($offer.Version)     ·     ASUS"
-        $state.Labels[$offer.Hash] += @($status)
+        $state.Labels[$device.Key] = $status
     } elseif ($device.Missing) { $detail.Text = 'Нет подтверждённого пакета для установки' }
     [void]$info.Children.Add($title)
     [void]$info.Children.Add($detail)
@@ -209,16 +212,17 @@ function Show-Report {
     Show-Entrance $ui.Rows
 }
 
-function Show-Question($phase) {
+function Show-Question($phase, $summary = '') {
     $state.Phase = $phase
     if ($phase -eq 'restart') {
         $ui.Question.Text = 'Перезагрузить компьютер?'
-        $ui.Notice.Text = $ui.Status.Text + ' Сохраните открытые документы. Можно перезагрузить компьютер позднее.'
+        $ui.Notice.Text = $summary + ' Установщик или Windows запросили перезагрузку. Сохраните документы и проверьте драйверы после перезагрузки.'
         $ui.Cancel.Content = 'Позже'
         $ui.Accept.Content = 'Перезагрузить'
     } else {
-        $ui.Question.Text = "Установить драйверы ($($state.Pending.Count))?"
+        $ui.Question.Text = if ($state.Done) { "Повторить установку ($($state.Pending.Count))?" } else { "Установить драйверы ($($state.Pending.Count))?" }
         $ui.Notice.Text = 'Источник: ASUS. Windows запросит права администратора. Экран или сеть могут ненадолго отключиться.'
+        if ($state.Done) { $ui.Notice.Text = ($state.Pending.Device.Name -join ', ') + '. ' + $ui.Notice.Text }
         $ui.Cancel.Content = 'Отмена'
         $ui.Accept.Content = 'Установить'
     }
@@ -265,8 +269,10 @@ function Start-DriverWork($install) {
     $state.Worker = [powershell]::Create()
     $ui.Progress.IsIndeterminate = $true
     $ui.Progress.Value = 0
+    $state.Retry = @()
+    $state.IsRetry = $install -and $state.Done
     if ($install) {
-        foreach ($check in $state.Checks) { $check.IsChecked = $state.Pending.Hash -contains $check.Tag.Hash }
+        foreach ($check in $state.Checks) { $check.IsChecked = $state.Pending.Device.Key -contains $check.Tag.Device.Key }
         $state.Phase = 'installing'
         $ui.Status.Text = 'Подготовка к установке…'
         $command = 'Install-DriverSelection $selection $queue'
@@ -292,10 +298,10 @@ function Update-DriverWork {
     $finished = $state.Job.IsCompleted
     $eventItem = $null
     while ($state.Queue.TryDequeue([ref]$eventItem)) {
-        foreach ($label in $state.Labels[$eventItem.Hash]) { $label.Text = $eventItem.Text }
+        $state.Labels[$eventItem.Key].Text = $eventItem.Text
         $ui.Progress.IsIndeterminate = $eventItem.Percent -lt 0
         if ($eventItem.Percent -ge 0) { $ui.Progress.Value = $eventItem.Percent }
-        $target = $state.Pending | Where-Object Hash -eq $eventItem.Hash | Select-Object -First 1
+        $target = $state.Pending | Where-Object { $_.Device.Key -eq $eventItem.Key } | Select-Object -First 1
         $ui.Status.Text = "$($target.Device.Name)   ·   $($eventItem.Text)"
     }
     if (!$finished) { return }
@@ -308,8 +314,15 @@ function Update-DriverWork {
         $result = $state.Worker.EndInvoke($state.Job)[0]
         if ($state.Worker.HadErrors -or !$result) { throw 'Ошибка проверки.' }
         if ($state.Done) {
-            $ui.Status.Text = "Установщик завершён: $($result.Completed). Ошибок: $($result.Failed)."
-            if ($result.Completed -gt 0) { Show-Question 'restart' }
+            $ui.Status.Text = "Установлено: $($result.Completed). Ошибок: $($result.Failed)."
+            if ($result.Pending) { $ui.Status.Text += " Ожидают проверки: $($result.Pending)." }
+            if ($state.IsRetry) { $ui.Status.Text = 'Повторная попытка. ' + $ui.Status.Text }
+            $summary = $ui.Status.Text
+            $ui.Status.Text += if ($result.Logged) { "`nЖурнал: %LOCALAPPDATA%\Slate\DriverLogs" } else { ' Не удалось сохранить журнал.' }
+            $ui.Progress.Value = if ($result.Failed -or $result.Pending) { 0 } else { 100 }
+            if ($result.Restarting) { $ui.Status.Text += ' Перезагрузка уже началась.' }
+            elseif ($result.Restart) { Show-Question 'restart' $summary }
+            else { $state.Retry = $result.Retry }
         } else {
             $state.Report = $result
             $state.Inventory = !$result.Updates.Count
@@ -346,7 +359,8 @@ $ui.Inventory.Add_Click({
 })
 $ui.Refresh.Add_Click({ Start-DriverWork $false })
 $ui.Install.Add_Click({
-    $state.Pending = @($state.Checks | Where-Object IsChecked | ForEach-Object { $_.Tag })
+    if ($state.Done) { $state.Pending = @($state.Retry) }
+    else { $state.Pending = @($state.Checks | Where-Object IsChecked | ForEach-Object { $_.Tag }) }
     if ($state.Pending.Count) { Show-Question 'confirm' }
 })
 $ui.All.Add_Click({

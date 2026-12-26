@@ -101,7 +101,7 @@ $driverEngine = {
 
     function Find-AsusDrivers($pc, $catalog) {
         $model = Get-AsusModel $pc
-        if (!$model -or !$pc.X64 -or $catalog.Model -ne $model) { throw 'Модель или система не совпадает с каталогом ASUS.' }
+        if (!$model -or !$pc.X64 -or $pc.Build -lt 19042 -or $catalog.Model -ne $model) { throw 'Модель или система не совпадает с каталогом ASUS.' }
         $index = @{}
         foreach ($device in $pc.Devices) {
             foreach ($id in $device.Ids) {
@@ -163,7 +163,7 @@ $driverEngine = {
     }
 
     function Send-Status($queue, $item, $text, $percent = -1) {
-        $queue.Enqueue([pscustomobject]@{ Hash=$item.Hash; Text=$text; Percent=$percent })
+        $queue.Enqueue([pscustomobject]@{ Key=$item.Device.Key; Text=$text; Percent=$percent })
     }
 
     function Save-AsusDriver($item, $dest, $queue) {
@@ -177,6 +177,7 @@ $driverEngine = {
             try {
                 $last = -1
                 while (($n = $stream.Read($buffer,0,$buffer.Length)) -gt 0) {
+                    if ($output.Length + $n -gt $size) { throw 'Превышен размер файла ASUS.' }
                     $output.Write($buffer,0,$n)
                     $percent = [math]::Floor(100.0 * $output.Length / $size)
                     if ($last -ne $percent) {
@@ -196,12 +197,22 @@ $driverEngine = {
             $signature.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'ASUSTeK COMPUTER INC.') {
             throw 'Не подтверждена подпись ASUS.'
         }
+        # A signed Windows installer may itself be x86 on an x64 system.
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($path))
+        try {
+            if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Повреждён заголовок установщика.' }
+            $reader.BaseStream.Position = 60
+            $reader.BaseStream.Position = $reader.ReadUInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -notin 0x8664,0x14c) {
+                throw 'Формат установщика не подходит для Windows x64.'
+            }
+        } finally { $reader.Dispose() }
     }
 
     function Confirm-DriverTarget($item, $pc) {
         $live = @($pc.Devices | Where-Object Key -eq $item.Device.Key)
         if (!$pc.X64 -or $pc.Build -ne $item.Build -or (Get-AsusModel $pc) -ne $item.Model -or
-            $live.Count -ne 1 -or $live[0].Ids -notcontains $item.Hardware -or
+            $live.Count -ne 1 -or $live[0].Ids -notcontains $item.Hardware -or $live[0].Class -eq 'Firmware' -or
             $live[0].Code -ne $item.Device.Code -or $live[0].Version -ne $item.Device.Version -or
             $live[0].Date -ne $item.Device.Date -or $live[0].Missing -ne $item.Device.Missing) {
             throw 'Устройство изменилось. Повторите проверку.'
@@ -213,55 +224,178 @@ $driverEngine = {
         $run = [Diagnostics.ProcessStartInfo]::new()
         $run.FileName = $path
         $run.WorkingDirectory = [IO.Path]::GetDirectoryName($path)
-        $run.Arguments = '/SUPPRESSMSGBOXES /VERYSILENT /NORESTART'
+        # Inno Setup otherwise returns 0 even when it needs a restart.
+        $run.Arguments = '/SUPPRESSMSGBOXES /VERYSILENT /NORESTART /RESTARTEXITCODE=3010'
         $run.UseShellExecute = $true
         $run.Verb = 'runas'
         $process = [Diagnostics.Process]::Start($run)
+        if (!$process) { throw 'Windows не запустила установщик.' }
         try {
             $process.WaitForExit()
             return $process.ExitCode
         } finally { $process.Dispose() }
     }
 
-    function Install-DriverSelection($selection, $queue) {
-        $completed = 0
-        $failures = 0
-        foreach ($item in $selection | Sort-Object Hash -Unique) {
-            $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'DustMew-' + [guid]::NewGuid().ToString('N'))
-            $path = [IO.Path]::Combine($dir,'driver.exe')
-            try {
-                [void][IO.Directory]::CreateDirectory($dir)
-                Send-Status $queue $item 'Подключение к ASUS'
-                Save-AsusDriver $item $path $queue
-                $lock = [IO.File]::Open($path,'Open','Read','Read')
-                try {
-                    Send-Status $queue $item 'Проверка подписи'
-                    Assert-AsusSignature $path $item.Hash
-                    Confirm-DriverTarget $item (Get-Hardware)
-                    Send-Status $queue $item 'Установка'
-                    $code = Start-AsusPackage $path
-                    if ($code -notin 0,3010) { throw "Ошибка установки ($code)." }
-                    $completed++
-                    $status = 'Проверить после перезапуска'
-                    $after = (Get-Hardware).Devices | Where-Object Key -eq $item.Device.Key
-                    if ($code -eq 0 -and $after.Code -eq 0 -and ($after.Version -as [version]) -eq $item.Version) {
-                        $status = 'Установлено'
-                    }
-                    Send-Status $queue $item $status 100
-                } finally { $lock.Dispose() }
-            } catch {
-                $failures++
-                $errorText = if ($_.Exception.GetBaseException().NativeErrorCode -eq 1223) {
-                    'Установка отменена'
-                } elseif ($_.Exception -is [Management.Automation.RuntimeException]) {
-                    $_.Exception.Message
-                } else { 'Ошибка. Повторите проверку.' }
-                Send-Status $queue $item $errorText 0
-            } finally {
-                # Only discard our own staged installer. Never remove directory contents recursively.
-                try { [IO.File]::Delete($path); [IO.Directory]::Delete($dir) } catch {}
+    function New-DriverLog {
+        $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Slate\DriverLogs'
+        [void][IO.Directory]::CreateDirectory($root)
+        $name = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N') + '.log'
+        $stream = [IO.File]::Open((Join-Path $root $name),'CreateNew','Write','Read')
+        $writer = [IO.StreamWriter]::new($stream,[Text.Encoding]::UTF8)
+        $writer.AutoFlush = $true
+        return $writer
+    }
+
+    function Write-DriverEvent($item, $message) {
+        if (!$log) { return }
+        $line = "$(Get-Date -Format o) $($item.Model) Windows=$($item.Build) x64 $($item.Hardware) $($item.Device.Version) -> $($item.Version) $message"
+        try { $log.WriteLine(($line -replace '[\r\n]+',' ')) } catch { $result.Logged = $false }
+    }
+
+    function Set-DriverResult($item, $kind, $message, $retry = $false) {
+        $result[$kind]++
+        if ($retry) { $result.Retry += $item }
+        Write-DriverEvent $item "$kind $message"
+        $percent = if ($kind -eq 'Completed') { 100 } else { 0 }
+        Send-Status $queue $item $message $percent
+    }
+
+    function Set-DriverError($targets, $stage, $failure) {
+        $ex = $failure.Exception.GetBaseException()
+        $native = $ex.NativeErrorCode
+        $retry = $stage -in 'Загрузка','Запуск'
+        $reason = if ($native -eq 1223) { 'Запрос прав администратора отменён.' }
+        elseif ($native -eq 5 -or $native -eq 740 -or $ex -is [UnauthorizedAccessException]) {
+            if ($stage -eq 'Запуск') { 'Windows отказала в запуске с правами администратора.' }
+            else { 'Нет доступа к файлу установщика.' }
+        } elseif ($native -in 193,216) { $retry = $false; 'Неподходящий формат или архитектура файла.' }
+        elseif ($ex -is [Net.WebException]) { "Не удалось получить файл ASUS ($($ex.Status)). Проверьте сеть." }
+        elseif ($ex -is [Net.Sockets.SocketException]) { 'Соединение с ASUS прервано. Проверьте сеть.' }
+        elseif ($ex.HResult -eq -2147024784) { 'Недостаточно места на диске.' }
+        else { $ex.Message }
+        foreach ($target in $targets) {
+            Write-DriverEvent $target "$stage $($ex.GetType().Name) HRESULT=$($ex.HResult) Win32=$native $($ex.Message)"
+            Set-DriverResult $target Failed "$stage. $reason" $retry
+        }
+    }
+
+    function Get-ExitReason($code) {
+        switch ($code) {
+            1 { 'Установщик не смог запуститься.' }
+            2 { 'Установка отменена до запуска.' }
+            4 { 'Ошибка при установке драйвера.' }
+            5 { 'Установка прервана.' }
+            7 { 'Установщик не прошёл предварительную проверку.' }
+            8 { 'Перед новой попыткой нужна перезагрузка.' }
+            1602 { 'Установка отменена.' }
+            1603 { 'Установщик сообщил о критической ошибке.' }
+            1618 { 'Дождитесь завершения другой установки.' }
+            1633 { 'Пакет не поддерживает эту платформу.' }
+            default { 'Установщик завершился с ошибкой.' }
+        }
+    }
+
+    function Invoke-DriverPackage($package) {
+        $targets = $package.Targets
+        $stage = 'Совместимость'
+        try {
+            $before = Get-Hardware
+            foreach ($target in $targets) {
+                Confirm-DriverTarget $target $before
+                Write-DriverEvent $target "Совместимость проверена. PnP=$($target.Device.Code)"
+            }
+            $stage = 'Запуск'
+            foreach ($target in $targets) {
+                Send-Status $queue $target 'Установка'
+                Write-DriverEvent $target 'Запуск с запросом прав администратора (runas)'
+            }
+            $code = Start-AsusPackage $package.Path
+            foreach ($target in $targets) { Write-DriverEvent $target "ExitCode=$code" }
+            if ($code -notin 0,3010,1641) {
+                if ($code -eq 8) { $result.Restart = $true }
+                foreach ($target in $targets) {
+                    Set-DriverResult $target Failed "$(Get-ExitReason $code) Код $code." ($code -in 1,2,4,5,1602,1603,1618)
+                }
+                return
+            }
+            if ($code -eq 1641) { $result.Restarting = $true }
+            if ($code -eq 3010) { $result.Restart = $true }
+            $stage = 'Проверка результата'
+            $after = Get-Hardware
+        } catch {
+            Set-DriverError $targets $stage $_
+            return
+        }
+        foreach ($target in $targets) {
+            $device = @($after.Devices | Where-Object Key -eq $target.Device.Key)
+            if ($device.Count -ne 1 -or $device[0].Ids -notcontains $target.Hardware) {
+                Set-DriverResult $target Failed 'Устройство не найдено. Повторите проверку.'
+                continue
+            }
+            $device = $device[0]
+            Write-DriverEvent $target "PnP=$($device.Code) Version=$($device.Version) Missing=$($device.Missing)"
+            if ($device.Code -eq 14) { $result.Restart = $true }
+            if ($device.Code -eq 0 -and !$device.Missing -and ($device.Version -as [version]) -eq $target.Version) {
+                Set-DriverResult $target Completed 'Установлено'
+            } elseif ($device.Code -eq 14 -or ($code -in 3010,1641 -and $device.Code -in 0,28)) {
+                Set-DriverResult $target Pending 'Проверьте версию после перезагрузки.'
+            } elseif ($device.Code -notin 0,28) {
+                Set-DriverResult $target Failed "Ошибка устройства Windows. Код $($device.Code)."
+            } else {
+                $same = $device.Version -eq $target.Device.Version -and $device.Code -eq $target.Device.Code -and
+                    $device.Date -eq $target.Device.Date -and $device.Missing -eq $target.Device.Missing
+                $text = if ($same) { 'Драйвер не изменился. Можно повторить установку.' }
+                        else { "Версия не подтверждена ($($device.Version)). Повторите проверку." }
+                Set-DriverResult $target Failed $text $same
             }
         }
-        [pscustomobject]@{ Completed=$completed; Failed=$failures }
+    }
+
+    function Install-DriverSelection($selection, $queue) {
+        $result = @{ Completed=0; Pending=0; Failed=0; Retry=@(); Restart=$false; Restarting=$false; Logged=$true }
+        $log = $null
+        try { $log = New-DriverLog } catch { $result.Logged = $false }
+        $packages = @()
+        try {
+            # Finish network I/O before any driver can disconnect the adapter.
+            foreach ($group in $selection | Group-Object Hash) {
+                $item = $group.Group[0]
+                $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'DustMew-' + [guid]::NewGuid().ToString('N'))
+                $path = [IO.Path]::Combine($dir,[IO.Path]::GetFileName($item.Path))
+                $package = @{ Targets=$group.Group; Path=$path; Dir=$dir; Lock=$null; Ready=$false }
+                $packages += $package
+                $stage = 'Загрузка'
+                try {
+                    [void][IO.Directory]::CreateDirectory($dir)
+                    foreach ($target in $group.Group) {
+                        Write-DriverEvent $target "ASUS $($item.Path) SHA256=$($item.Hash)"
+                        Send-Status $queue $target 'Подключение к ASUS'
+                    }
+                    Save-AsusDriver $item $path $queue
+                    $stage = 'Проверка файла'
+                    $package.Lock = [IO.File]::Open($path,'Open','Read','Read')
+                    Assert-AsusSignature $path $item.Hash
+                    foreach ($target in $group.Group) {
+                        Write-DriverEvent $target "Подпись и SHA-256 проверены. Bytes=$($package.Lock.Length)"
+                        Send-Status $queue $target 'Файл проверен'
+                    }
+                    $package.Ready = $true
+                } catch { Set-DriverError $group.Group $stage $_ }
+            }
+            foreach ($package in $packages) {
+                if (!$package.Ready) { continue }
+                if ($result.Restarting) {
+                    foreach ($target in $package.Targets) { Set-DriverResult $target Failed 'Пропущено. Началась перезагрузка.' }
+                } else { Invoke-DriverPackage $package }
+            }
+        } finally {
+            foreach ($package in $packages) {
+                if ($package.Lock) { $package.Lock.Dispose() }
+                try { [IO.File]::Delete($package.Path); [IO.Directory]::Delete($package.Dir) }
+                catch { Write-DriverEvent $package.Targets[0] "Очистка временного файла. $($_.Exception.Message)" }
+            }
+            if ($log) { try { $log.Dispose() } catch { $result.Logged = $false } }
+        }
+        [pscustomobject]$result
     }
 }

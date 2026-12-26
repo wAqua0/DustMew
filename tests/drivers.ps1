@@ -14,6 +14,24 @@ function Finish-Work {
 }
 
 . $driverEngine
+# Exercise the inventory path without querying the machine running the tests.
+& {
+    function Get-CimInstance($className,$Property,$Filter) {
+        switch ($className) {
+            Win32_ComputerSystem { @{ Manufacturer='ASUS'; Model='Laptop F000TX'; PCSystemType=2 } }
+            Win32_BaseBoard { @{ Product='F000TX'; Manufacturer='ASUS' } }
+            Win32_Processor { @{ Name='Test CPU'; Architecture=$arch } }
+            Win32_OperatingSystem { @{ Caption='Windows'; BuildNumber=$build; ProductType=$type } }
+            Win32_PnPSignedDriver { @{ DeviceID='graphics'; InfName='basicdisplay.inf' } }
+            Win32_PnPEntity { @{ DeviceID='graphics'; HardwareID='PCI\TEST'; PNPClass='Display'; Name='GPU'; ConfigManagerErrorCode=0 } }
+        }
+    }
+    foreach ($case in @(@(9,1,19045,$true),@(9,1,26200,$true),@(12,1,26100,$false),@(0,1,19045,$false),@(9,3,26100,$false))) {
+        $arch,$type,$build,$supported=$case
+        $snapshot=Get-Hardware
+        Assert-Driver ($snapshot.X64 -eq $supported -and $snapshot.Build -eq $build -and $snapshot.Devices[0].Missing) 'CPU, OS or fallback graphics driver detection'
+    }
+}
 $id = 'PCI\VEN_1234&DEV_5678&SUBSYS_00001111'
 $device = [pscustomobject]@{
     Key='one'; Ids=@($id); Name='Fixture Wi-Fi'; Code=0; Version='1.0.0.9'
@@ -44,6 +62,14 @@ Assert-Driver ($offers.Count -eq 2 -and $offers[0].Device.Missing) 'Missing or d
 Assert-Driver ($offers[1].Version -eq [version]'1.0.0.10') 'Numeric version comparison'
 Assert-Driver (!(Test-AsusPackage $file 22631)) 'Unsupported Windows build'
 Assert-Driver (!(Test-AsusPackage $file 19045)) 'Wrong OS'
+$win10 = $file.PSObject.Copy()
+$win10.Description='Windows 10 64-bit 22H2'
+Assert-Driver ((Test-AsusPackage $win10 19045) -and !(Test-AsusPackage $win10 19044) -and !(Test-AsusPackage $win10 26100)) 'Windows 10 build limits'
+$desktop=$pc.PSObject.Copy()
+$desktop.Laptop=$false
+$desktop.Model='Desktop'
+$desktop.Build=26200
+Assert-Driver (@(Find-AsusDrivers $desktop $catalog).Count -eq 2) 'Windows 11 desktop'
 $pc.Model='Fixture F000TXS'
 Assert-Driver (!(Get-AsusModel $pc)) 'Partial laptop model'
 $pc.Model='Fixture F000TX'
@@ -93,6 +119,7 @@ foreach ($hash in ('0'*64),(Get-FileHash -LiteralPath $testFile).Hash) {
 
 # The worker sees only fixture devices and a fake installer. No network, elevation or restart.
 $driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::NewLine + {
+    function New-DriverLog { [IO.StringWriter]::new() }
     function Get-Hardware {
         [pscustomobject]@{
             Maker='ASUS'; Model='Fixture F000TX'; Board='F000TX'; BoardMaker='ASUS'; Laptop=$true
@@ -127,7 +154,7 @@ Click-Button $ui.All
 Assert-Driver ($state.Pending.Count -eq 2) 'Install all'
 Click-Button $ui.Accept
 Finish-Work
-Assert-Driver ($state.Phase -eq 'restart' -and $ui.Status.Text -match '1.*1') 'Partial failure or restart prompt'
+Assert-Driver ($state.Phase -eq 'restart' -and $ui.Status.Text -match 'Установлено: 0. Ошибок: 1. Ожидают проверки: 1') 'Unverified version counted as installed'
 Dismiss-DriverPopup
 Assert-Driver ($ui.Prompt.Visibility -eq 'Collapsed' -and !$ui.Install.IsEnabled) 'Postpone or stale state'
 $state.Done=$false
@@ -138,3 +165,97 @@ Click-Button $ui.Install
 Click-Button $ui.Accept
 Finish-Work
 Assert-Driver ($state.Phase -eq '' -and $ui.Status.Text -match '0.*1') 'Restart offered after failure'
+Assert-Driver (!$ui.Install.IsEnabled -and $state.Labels['two'].Text -match 'Signature rejected') 'Unsafe retry or hidden failure'
+
+# A zero exit without a changed version must allow a confirmed retry, never a reboot.
+$driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::NewLine + 'function Start-AsusPackage($path) { return 0 }')
+$state.Done=$false
+Show-Report
+Click-Button $ui.All
+Click-Button $ui.Accept
+Finish-Work
+Assert-Driver (!$state.Phase -and $state.Retry.Count -eq 1 -and $ui.Status.Text -match 'Установлено: 0. Ошибок: 2') 'False success or restart'
+Click-Button $ui.Install
+Assert-Driver ($state.Pending.Count -eq 1 -and $state.Pending[0].Device.Key -eq 'one' -and $state.Phase -eq 'confirm') 'Retry included an unsafe target'
+Click-Button $ui.Cancel
+Assert-Driver (!$state.Busy -and $ui.Install.IsEnabled) 'Cancelled retry started work'
+Click-Button $ui.Install
+Click-Button $ui.Accept
+Finish-Work
+Assert-Driver ($state.Labels['one'].Text -match 'не изменился' -and $ui.Status.Text -match 'Ошибок: 1') 'Retry did not report the new result'
+
+# Simulate Wi-Fi disappearing on the first launch, as it can during a network update.
+$sim = @{ Exit=0; Launches=0; Downloads=0; Denied=0; Code=0; FailDownload=$false }
+function New-DriverLog {
+    $sim.Log = [IO.StringWriter]::new()
+    return $sim.Log
+}
+function Get-Hardware {
+    $snapshot = $pc.PSObject.Copy()
+    $snapshot.Devices = @(foreach ($entry in $pc.Devices) {
+        $copy = $entry.PSObject.Copy()
+        if ($sim.Updated -contains $entry.Key) {
+            $copy.Version = '1.0.0.10'
+            $copy.Code = $sim.Code
+        }
+        $copy
+    })
+    return $snapshot
+}
+function Save-AsusDriver($item,$dest,$queue) {
+    if ($sim.Launches -or $sim.FailDownload) { throw [Net.WebException]::new('Offline') }
+    $sim.Downloads++
+    [IO.File]::WriteAllText($dest,'fixture')
+}
+function Assert-AsusSignature($path,$hash) {
+    if ([IO.File]::ReadAllText($path) -ne 'fixture') { throw 'Fixture mismatch' }
+}
+function Start-AsusPackage($path) {
+    if ($sim.Denied) { throw [ComponentModel.Win32Exception]::new($sim.Denied) }
+    $sim.Launches++
+    if ($targets.Device.Key -contains 'one') { $sim.Updated += @('one') }
+    return $sim.Exit
+}
+function Invoke-Simulation($targets) {
+    $sim.Updated=@()
+    $sim.Launches=0
+    $sim.Downloads=0
+    $q=[Collections.Concurrent.ConcurrentQueue[object]]::new()
+    Install-DriverSelection $targets $q
+}
+$run=Invoke-Simulation @($offers[1],$offers[0])
+Assert-Driver ($sim.Downloads -eq 2 -and $sim.Launches -eq 2) 'Network needed after first installer launch'
+Assert-Driver ($run.Completed -eq 1 -and $run.Failed -eq 1 -and !$run.Restart) 'Mixed result requested a restart'
+Assert-Driver ($sim.Log.ToString() -match 'ExitCode=0' -and $sim.Log.ToString() -match 'PnP=0 Version=1.0.0.10') 'Missing verification log'
+$shared=$offers[0].PSObject.Copy()
+$shared.Hash=$offers[1].Hash
+$run=Invoke-Simulation @($offers[1],$shared)
+Assert-Driver ($sim.Downloads -eq 1 -and $sim.Launches -eq 1 -and $run.Completed -eq 1 -and $run.Failed -eq 1) 'Shared package must verify each device'
+$pc.Devices=@($device)
+$run=Invoke-Simulation @($offers[1],$shared)
+Assert-Driver (!$sim.Launches -and $run.Failed -eq 2 -and !$run.Retry.Count) 'Unverified secondary device'
+$pc.Devices=@($device,$missing,$unknown)
+$sim.FailDownload=$true
+$run=Invoke-Simulation $offers
+Assert-Driver (!$sim.Launches -and $run.Retry.Count -eq 2 -and !$run.Restart -and $sim.Log.ToString() -match 'Offline') 'Disconnected download'
+$sim.FailDownload=$false
+foreach ($denied in 5,740,1223,193) {
+    $sim.Denied=$denied
+    $run=Invoke-Simulation @($offers[1])
+    Assert-Driver (!$run.Completed -and $run.Failed -eq 1 -and !$run.Restart -and $sim.Log.ToString() -match "Win32=$denied") 'Elevation or invalid image'
+    Assert-Driver ($run.Retry.Count -eq [int]($denied -ne 193)) 'Wrong retry policy'
+}
+$sim.Denied=0
+foreach ($exitCode in 4,8,1618,1633,1641,3010,9999) {
+    $sim.Exit=$exitCode
+    $run=Invoke-Simulation @($offers[1])
+    Assert-Driver ($run.Restart -eq ($exitCode -in 8,3010) -and $run.Restarting -eq ($exitCode -eq 1641)) "Restart code $exitCode"
+    Assert-Driver ($run.Completed -eq [int]($exitCode -in 3010,1641) -and $run.Failed -eq [int]($exitCode -notin 3010,1641)) "Exit code $exitCode"
+}
+$sim.Exit=0
+$sim.Code=14
+$run=Invoke-Simulation @($offers[1])
+Assert-Driver ($run.Restart -and $run.Pending -eq 1 -and !$run.Completed) 'Device requires restart'
+$sim.Code=10
+$run=Invoke-Simulation @($offers[1])
+Assert-Driver (!$run.Restart -and !$run.Completed -and $run.Failed -eq 1) 'Faulted device reported installed'
