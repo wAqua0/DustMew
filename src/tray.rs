@@ -236,10 +236,22 @@ impl Ui {
     }
     pub fn position(&mut self) {
         self.finish_scene();
-        let target = self.layout();
+        let target = self.tray_layout();
         self.present(None, target, None);
     }
     pub fn layout(&mut self) -> RECT {
+        // Navigation changes only the height. The shell can move the tray icon
+        // while a confirmation is open, but the panel must stay under the pointer.
+        unsafe {
+            let mut panel = RECT::default();
+            if IsWindowVisible(self.h) != 0 && GetWindowRect(self.h, &mut panel) != 0 {
+                panel.top = panel.bottom - px(self.panel_height(), self.scale);
+                return panel;
+            }
+        }
+        self.tray_layout()
+    }
+    fn tray_layout(&mut self) -> RECT {
         unsafe {
             let id = NOTIFYICONIDENTIFIER {
                 cbSize: size_of::<NOTIFYICONIDENTIFIER>() as _,

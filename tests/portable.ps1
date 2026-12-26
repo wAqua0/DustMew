@@ -22,6 +22,8 @@ public static class SlateTest {
     public static extern IntPtr SetText(IntPtr h,int msg,IntPtr w,string text);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect rect);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+    public static bool MovePanel(IntPtr h,int x,int y){return SetWindowPos(h,IntPtr.Zero,x,y,0,0,1|4|16);}
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpi);
     [StructLayout(LayoutKind.Sequential)] public struct Rect{public int X,Y,R,B;}
     public static Rect Bounds(IntPtr h){ Rect r;GetWindowRect(h,out r);return r; }
@@ -100,6 +102,18 @@ function Get-PanelPoint([int]$x,[int]$y){
     return [int]($y*$scale)*65536+[int]($x*$scale)
 }
 function Invoke-Click([int]$x,[int]$y){Send-Slate 514 0 (Get-PanelPoint $x $y)}
+function Assert-AnchoredClick([int]$x,[int]$y){
+    $start=[SlateTest]::Bounds($hwnd)
+    if(![SlateTest]::PostMessageW($hwnd,514,0,(Get-PanelPoint $x $y))){throw 'Window closed'}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 8
+        $frame=[SlateTest]::Bounds($hwnd)
+        if($frame.X -ne $start.X -or $frame.R -ne $start.R -or $frame.B -ne $start.B){
+            throw "Panel moved during click ($x,$y): left $($start.X) to $($frame.X), bottom $($start.B) to $($frame.B)"
+        }
+    } while($clock.ElapsedMilliseconds -lt 300)
+}
 function Assert-NoRowTooltip([int]$x,[int]$y){
     $tip=[SlateTest]::Find($proc.Id,'tooltips_class32')
     if(!$tip){throw 'Missing panel tooltip control'}
@@ -215,8 +229,17 @@ try{
     Invoke-Key 13
     if(!(Test-Path "$data\recycle-bin.fixture")){throw 'Enter failed to cancel bin cleanup'}
     Invoke-Click 174 158
-    Invoke-Click 271 271
+    # Simulate the open panel and the tray icon having different horizontal positions.
+    $prompt=[SlateTest]::Bounds($hwnd)
+    if(![SlateTest]::MovePanel($hwnd,($prompt.X-32),$prompt.Y)){throw 'Could not offset fixture'}
+    Assert-AnchoredClick 105 271
+    if(!(Test-Path "$data\recycle-bin.fixture")){throw 'Cancel emptied the bin'}
+    Assert-AnchoredClick 174 158
+    Assert-AnchoredClick 271 271
     Wait-EventLog 'Удалено файлов: 1 \(64 МБ\)'
+    $returned=[SlateTest]::Bounds($hwnd)
+    if($returned.X -ne $prompt.X-32 -or $returned.Y -ne $compact.Y){throw 'Cleanup moved the panel'}
+    if(![SlateTest]::MovePanel($hwnd,$compact.X,$compact.Y)){throw 'Could not restore fixture'}
     Save-Window 'recycle-empty'
     if((Test-Path "$data\recycle-bin.fixture") -or !(Test-Path "$data\Local\Temp\recent.tmp")){throw 'Bin-only cleanup failed'}
     if(@(Select-String -Path $log -Pattern "total=$($auto+32638138+4096*$Files) ").Count -lt 2){throw 'Missing post-bin rescan'}
