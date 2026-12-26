@@ -326,8 +326,18 @@ impl Ui {
                 }
             }
             WM_KEYDOWN => self.key(w as _),
+            WM_POWERBROADCAST
+                if matches!(w as u32, PBT_APMPOWERSTATUSCHANGE | PBT_APMRESUMEAUTOMATIC) =>
+            {
+                self.power_changed();
+                return Some(1);
+            }
             WM_TIMER => match w {
-                1 if matches!(self.page, Page::Main | Page::Apps) && self.busy.is_empty() => {
+                1 => {
+                    if !matches!(self.page, Page::Main | Page::Apps) || !self.busy.is_empty() {
+                        SetTimer(h, 1, 60_000, None);
+                        return Some(0);
+                    }
                     if IsWindowVisible(h) != 0 {
                         self.check_update_if_due();
                     }
@@ -512,6 +522,8 @@ pub unsafe fn run() {
     let (tx, rx) = std::sync::mpsc::channel();
     let mut ui = Ui {
         worker: ui::worker(),
+        cadence: background::Cadence::current(),
+        scan_started: start,
         h,
         path,
         pref,
@@ -590,7 +602,6 @@ pub unsafe fn run() {
     if ui.pref.startup {
         let _ = ui.path.startup(true);
     }
-    SetTimer(h, 1, 1800000, None);
     ui.schedule_logs();
     ui.schedule_archives();
     ui.schedule_hangs();

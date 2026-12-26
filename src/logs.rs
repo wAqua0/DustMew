@@ -328,6 +328,18 @@ impl ui::Ui {
             self.log_tick();
         }
     }
+    pub fn reset_log_interval(&self) {
+        if self.pref.log_alerts && self.logs.job.is_none() {
+            let delay = if self.path.fixture {
+                500
+            } else {
+                self.cadence.logs_ms
+            };
+            unsafe {
+                SetTimer(self.h, 7, delay, None);
+            }
+        }
+    }
     pub fn log_tick(&mut self) {
         if self.quit || !self.pref.log_alerts {
             return;
@@ -347,9 +359,7 @@ impl ui::Ui {
                     }
                 }
             }
-            unsafe {
-                SetTimer(self.h, 7, if self.path.fixture { 500 } else { 30000 }, None);
-            }
+            self.reset_log_interval();
         } else {
             let paths = self.path.clone();
             let extra = self.pref.log_folders.clone();

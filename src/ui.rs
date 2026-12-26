@@ -121,6 +121,8 @@ pub fn worker() -> std::sync::mpsc::Sender<Job> {
 
 pub struct Ui {
     pub worker: std::sync::mpsc::Sender<Job>,
+    pub cadence: background::Cadence,
+    pub scan_started: Instant,
     pub h: HWND,
     pub path: Paths,
     pub pref: Prefs,
@@ -254,6 +256,13 @@ impl Ui {
         self.scan_files(false);
     }
     pub fn scan_files(&mut self, scheduled: bool) {
+        if !self.busy.is_empty() {
+            return;
+        }
+        self.scan_started = Instant::now();
+        unsafe {
+            SetTimer(self.h, 1, self.cadence.scan_ms, None);
+        }
         let previous = if scheduled { self.scan.clone() } else { None };
         let pref = self.pref.clone();
         self.start("Проверка", move |p, stop| {

@@ -18,6 +18,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
+mod background;
 mod cleaner;
 mod discovery;
 mod rules;
