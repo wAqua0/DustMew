@@ -202,7 +202,8 @@ impl Ui {
                         && (self.scene.is_some()
                             || self.bell_started.is_some()
                             || self.transition.is_some()
-                            || self.page == Page::Main && self.show_header_progress()
+                            || self.page == Page::Main
+                                && (self.show_header_progress() || self.busy == "Очистка")
                             || matches!(self.page, Page::Updates | Page::Installing)
                                 && self.updates.busy())
                     {
@@ -332,7 +333,12 @@ impl Ui {
                     }
                     self.refresh()
                 }
-                2 if self.busy == "Очистка" => self.tray_update(None),
+                2 if self.busy == "Очистка" => {
+                    self.tray_update(None);
+                    if !self.motion && IsWindowVisible(h) != 0 {
+                        self.redraw();
+                    }
+                }
                 3 => self.tray_update(None),
                 6 if self.page != Page::Installing => self.driver_tick(),
                 10 => self.update_tick(),
@@ -521,6 +527,7 @@ pub unsafe fn run() {
         busy: "",
         cancel: Arc::default(),
         progress: Arc::default(),
+        progress_frame: (0., start),
         quit: false,
         page: Page::Main,
         result: String::new(),

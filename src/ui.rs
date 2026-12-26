@@ -122,6 +122,7 @@ pub struct Ui {
     pub busy: &'static str,
     pub cancel: Arc<AtomicBool>,
     pub progress: Arc<AtomicU64>,
+    pub progress_frame: (f32, Instant),
     pub quit: bool,
     pub page: Page,
     pub result: String,
@@ -209,6 +210,7 @@ impl Ui {
             return;
         }
         if label == "Очистка" {
+            self.progress_frame = (0., Instant::now());
             unsafe {
                 SetTimer(self.h, 2, 900, None);
             }

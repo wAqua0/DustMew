@@ -218,7 +218,38 @@ impl Ui {
         rows
     }
     pub fn show_header_progress(&self) -> bool {
-        !self.busy.is_empty() && (self.busy != "Проверка" || self.scan.is_some())
+        !matches!(self.busy, "" | "Очистка") && (self.busy != "Проверка" || self.scan.is_some())
+    }
+    fn cleanup_meter(&mut self, c: &mut Canvas) {
+        let percent = self.progress.load(Ordering::Relaxed).min(100);
+        let (previous, last) = self.progress_frame;
+        let fill =
+            motion::cleanup_fraction(previous, percent, last.elapsed().as_secs_f32(), self.motion);
+        self.progress_frame = (fill, Instant::now());
+        c.label("Идёт очистка…", 24, 76, 254, 30, 17, WHITE);
+        c.fill(24, 117, 352, 8, 4, c.tone(0x363643, 0x38383c));
+        if percent == 0 && self.motion {
+            // Windows empties the Recycle Bin as a single operation.
+            let t = self.busy_since.elapsed().as_secs_f32();
+            let x = 24 + (144. * (1. - (t * 4.).cos())).round() as i32;
+            c.fill(x, 117, 64, 8, 4, c.accent());
+        } else {
+            c.text(
+                &format!("{percent}%"),
+                279,
+                76,
+                97,
+                30,
+                17,
+                600,
+                c.accent(),
+                DT_RIGHT,
+            );
+            let width = (352. * fill).round() as i32;
+            if width > 0 {
+                c.fill(24, 117, width, 8, 4.min(width / 2), c.accent());
+            }
+        }
     }
     fn main_view(&mut self, c: &mut Canvas) {
         c.logo();
@@ -256,11 +287,11 @@ impl Ui {
             for i in 0..4 {
                 self.row(c, i, top + i as i32 * 31, true)
             }
+        } else if self.busy == "Очистка" {
+            self.cleanup_meter(c);
         } else {
             c.label(
-                if self.busy == "Очистка" {
-                    "Идёт очистка…"
-                } else if self.busy.is_empty() {
+                if self.busy.is_empty() {
                     "Повторите проверку в настройках"
                 } else {
                     "Проверка файлов…"

@@ -34,6 +34,29 @@ pub fn ease(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+// Follow measured progress at the same speed regardless of monitor refresh rate.
+pub fn cleanup_fraction(previous: f32, percent: u64, elapsed: f32, motion: bool) -> f32 {
+    let target = percent.min(100) as f32 / 100.;
+    if !motion || target - previous < 0.001 {
+        target
+    } else {
+        target - (target - previous) * (-elapsed * 18.).exp()
+    }
+}
+
+#[test]
+fn cleanup_tracks_work_without_overshoot() {
+    let mut value = 0.;
+    for _ in 0..12 {
+        let next = cleanup_fraction(value, 60, 1. / 120., true);
+        assert!(next >= value && next <= 0.6);
+        value = next;
+    }
+    assert!((value - cleanup_fraction(0., 60, 0.1, true)).abs() < 0.0001);
+    assert_eq!(cleanup_fraction(value, 83, 0., false), 0.83);
+    assert_eq!(cleanup_fraction(0., 0, 5., true), 0.);
+}
+
 pub const BELL_DURATION: f32 = 0.52;
 
 // Rotate about the hook, with a shorter return arc and no idle oscillation.
