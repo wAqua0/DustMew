@@ -138,6 +138,14 @@ $driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::
 $state.Report=[pscustomobject]@{Pc=$pc;Updates=$offers;Note='Fixture'}
 Show-Report
 Assert-Driver ($ui.Rows.Children.Count -eq 3 -and $state.Checks.Count -eq 2) 'Unmatched device selectable'
+foreach ($box in $state.Checks) {
+    $box.Measure([Windows.Size]::new(100,50))
+    $box.Arrange([Windows.Rect]::new(0,0,$box.DesiredSize.Width,50))
+    $tick=$box.Template.FindName('Tick',$box)
+    $bounds=$tick.Data.Bounds
+    Assert-Driver ($box.ActualWidth -eq 22 -and $box.ActualHeight -eq 22 -and $box.DesiredSize.Width -eq 34) 'Checkbox size or spacing changed'
+    Assert-Driver ($bounds.Left+$bounds.Right -eq $tick.ActualWidth -and $bounds.Top+$bounds.Bottom -eq $tick.ActualHeight) 'Off-center checkmark'
+}
 Assert-Driver (!$ui.Install.IsEnabled) 'Empty selection allowed'
 $state.Checks[1].IsChecked=$true
 Update-Buttons

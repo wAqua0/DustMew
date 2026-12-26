@@ -148,7 +148,7 @@ impl Ui {
         } else if automatic {
             c.fill(65, y + 13, 5, 5, 2, MUTED);
         } else {
-            c.check(57, y + 4, selected as u8, self.phase(Category(i)));
+            c.check(56, y + 4, selected, self.phase(Category(i)));
         }
         c.label(
             &title,
@@ -933,7 +933,7 @@ impl Ui {
                 }
                 c.label("Название", 23, 209, 88, 31, 14, SOFT);
                 self.hit(c, Sub, 18, 244, 360, 31, "");
-                c.check(24, 249, self.draft.recursive as u8, self.phase(Sub));
+                c.check(24, 249, self.draft.recursive, self.phase(Sub));
                 c.label("Включать подпапки", 58, 244, 307, 31, 16, WHITE);
                 if self.draft.reviewed {
                     c.label(
@@ -1042,7 +1042,7 @@ impl Ui {
                     let n = *n;
                     let y = 106 + 77 * j;
                     self.hit(c, Use(i), 16, y, 367, 74, "");
-                    c.check(22, y + 7, 0, 1.);
+                    c.check(19, y + 4, false, 1.);
                     c.label(
                         &format!("Папка кэша рядом с данными   ·   {}", size(n)),
                         53,

@@ -9,18 +9,24 @@ $markup = @'
  <Window.Resources>
   <Style TargetType="CheckBox">
    <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Width" Value="22"/>
+   <Setter Property="Height" Value="22"/>
+   <Setter Property="Margin" Value="0,0,12,0"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
    <Setter Property="Template">
     <Setter.Value><ControlTemplate TargetType="CheckBox">
-     <Border Name="Box" Width="17" Height="17" CornerRadius="5" Background="#222227" BorderThickness="1.4" BorderBrush="#9895A9">
-      <Path Name="Tick" Data="M 0,4 L 3.5,7.5 10,0.5" Stroke="#1B1927" StrokeThickness="1.8"
-        StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0"/>
-     </Border>
+     <Grid>
+      <Border Name="Box" CornerRadius="6" Background="#18181A" BorderThickness="2" BorderBrush="#A2A2A9"/>
+      <Grid Name="Selection" Opacity="0">
+       <Border CornerRadius="6" Background="#B9BAFF"/>
+       <Path Name="Tick" Data="M 5,11 L 9,15 17,7" Stroke="#18181A" StrokeThickness="2.4"
+         StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" RenderTransformOrigin="0.5,0.5"/>
+      </Grid>
+     </Grid>
      <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#F2F1FF"/></Trigger>
       <Trigger Property="IsChecked" Value="True">
-       <Setter TargetName="Box" Property="Background" Value="#BDB6FF"/>
-       <Setter TargetName="Box" Property="BorderBrush" Value="#BDB6FF"/>
-       <Setter TargetName="Tick" Property="Opacity" Value="1"/>
+       <Setter TargetName="Selection" Property="Opacity" Value="1"/>
       </Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value>
@@ -135,6 +141,27 @@ function Update-Buttons {
     $ui.Dismiss.IsEnabled = $state.Phase -ne 'installing'
 }
 
+function Show-CheckMotion($check) {
+    if (!$check.IsLoaded -or ![Windows.SystemParameters]::ClientAreaAnimation) { return }
+    $selection = $check.Template.FindName('Selection',$check)
+    $to = [double]$check.IsChecked
+    $from = if ($selection.HasAnimatedProperties) { $selection.Opacity } else { 1 - $to }
+    $fade = [Windows.Media.Animation.DoubleAnimation]::new($from,$to,[timespan]::FromMilliseconds(140))
+    $fade.FillBehavior = 'Stop'
+    $selection.BeginAnimation([Windows.UIElement]::OpacityProperty,$fade)
+    $tick = $check.Template.FindName('Tick',$check)
+    if ($tick.RenderTransform.IsFrozen) { $tick.RenderTransform = [Windows.Media.ScaleTransform]::new() }
+    $scale = $tick.RenderTransform
+    $pop = if ($check.IsChecked) {
+        $anim = [Windows.Media.Animation.DoubleAnimation]::new(0.65,1,[timespan]::FromMilliseconds(240))
+        $anim.EasingFunction = [Windows.Media.Animation.BackEase]@{ EasingMode='EaseOut'; Amplitude=0.72 }
+        $anim.FillBehavior = 'Stop'
+        $anim
+    } else { $null }
+    $scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleXProperty,$pop)
+    $scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleYProperty,$pop)
+}
+
 function Add-DeviceRow($device, $offer) {
     $row = [Windows.Controls.Border]::new()
     $row.CornerRadius = 9
@@ -145,9 +172,8 @@ function Add-DeviceRow($device, $offer) {
     $row.Child = $panel
     if ($offer) {
         $check = [Windows.Controls.CheckBox]::new()
-        $check.Margin = '0,0,12,0'
-        $check.VerticalAlignment = 'Center'
-        $check.LayoutTransform = [Windows.Media.ScaleTransform]::new(1.3,1.3)
+        $check.Add_Checked({ Show-CheckMotion $_.Source })
+        $check.Add_Unchecked({ Show-CheckMotion $_.Source })
         $check.Tag = $offer
         [Windows.Automation.AutomationProperties]::SetName($check,$device.Name)
         $check.Add_Click({ Update-Buttons })

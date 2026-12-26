@@ -235,41 +235,41 @@ impl Canvas {
             self.icon(icon, 14, 8, 40);
         }
     }
-    pub fn check(&self, x: i32, y: i32, state: u8, t: f32) {
-        // Squash, rebound and settle without moving the hit target.
-        let d = 3.4 * (1. - t) * (t * std::f32::consts::TAU).sin();
-        let rect = |inset: f32| {
-            let side = 21. - 2. * inset;
-            [
-                x as f32 + inset - d,
-                y as f32 + inset + d,
-                side + 2. * d,
-                side - 2. * d,
-                7. - inset,
-            ]
-            .map(|v| v * self.scale)
+    pub fn check(&self, x: i32, y: i32, checked: bool, t: f32) {
+        // Match the driver window's 140 ms fade and 240 ms BackEase tick.
+        let fade = (t * 240. / 140.).min(1.);
+        let opacity = if checked { fade } else { 1. - fade };
+        let color = |base: u32| {
+            let channel = |shift: u32| {
+                let a = ((base >> shift) & 255) as f32;
+                let b = ((LILAC >> shift) & 255) as f32;
+                (a + (b - a) * opacity).round() as u32
+            };
+            channel(16) << 16 | channel(8) << 8 | channel(0)
         };
-        self.fill_px(rect(0.), if state == 0 { 0xa2a2a9 } else { WHITE });
-        if state == 0 {
-            self.fill_px(rect(2.), BG)
-        } else if state == 2 {
-            self.fill(x + 5, y + 9, 11, 3, 1, BG)
-        } else {
-            let (x, y) = (x as f32, y as f32);
-            let a = 4. * (t * 3.).min(1.);
-            let b = 8. * (t * 2. - 0.6).clamp(0., 1.);
-            self.stroke(
-                [x + 5., y + 10., x + 5. + a, y + 10. + a].map(|v| v * self.scale),
-                2.4,
-                BG,
-            );
-            if b > 0. {
-                self.stroke(
-                    [x + 8., y + 15., x + 9. + b, y + 14. - b].map(|v| v * self.scale),
-                    2.4,
-                    BG,
-                )
-            }
+        self.fill(x, y, 22, 22, 6, color(0xa2a2a9));
+        if opacity < 1. {
+            self.fill(x + 2, y + 2, 18, 18, 4, color(BG));
+        }
+        if opacity == 0. {
+            return;
+        }
+        let u = if checked { 1. - t } else { 0. };
+        let scale =
+            self.scale * (1. + 0.35 * u * (0.72 * (std::f32::consts::PI * u).sin() - u * u));
+        let cx = self.p(x) as f32 + self.p(22) as f32 * 0.5;
+        let cy = self.p(y) as f32 + self.p(22) as f32 * 0.5;
+        let points = [(-6., 0.), (-2., 4.), (6., -4.)].map(|(dx, dy)| gp::PointF {
+            X: cx + dx * scale,
+            Y: cy + dy * scale,
+        });
+        unsafe {
+            let mut pen = null_mut();
+            gp::GdipCreatePen1(0xff000000 | BG, 2.4 * scale, gp::UnitPixel, &mut pen);
+            gp::GdipSetPenLineCap197819(pen, gp::LineCapRound, gp::LineCapRound, gp::DashCapRound);
+            gp::GdipSetPenLineJoin(pen, gp::LineJoinRound);
+            gp::GdipDrawLines(self.g, pen, points.as_ptr(), 3);
+            gp::GdipDeletePen(pen);
         }
     }
     pub fn switch(&self, x: i32, y: i32, on: bool, t: f32) {
