@@ -96,6 +96,9 @@ $markup = @'
      <ProgressBar Height="4" Name="Progress" Background="#393841" Foreground="#BAB1FF" BorderThickness="0" Margin="0,12,0,10"/>
      <TextBlock Name="Status" TextWrapping="Wrap" FontSize="13" Foreground="#CAC8D3" Margin="1,0,0,12"/>
      <DockPanel>
+      <Button DockPanel.Dock="Right" Name="Support" Style="{StaticResource primary}" Visibility="Collapsed"/>
+      <Button DockPanel.Dock="Right" Name="SupportHome" Margin="0,0,9,0" Content="Поиск по модели" Visibility="Collapsed"/>
+      <Button DockPanel.Dock="Right" Name="CopyModel" Margin="0,0,9,0" Content="Копировать модель" Visibility="Collapsed"/>
       <Button DockPanel.Dock="Right" Name="Install" Style="{StaticResource primary}" Content="Установить выбранные"/>
       <Button DockPanel.Dock="Right" Name="All" Margin="0,0,9,0" Content="Установить все"/>
       <TextBlock Name="Count" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold"/>
@@ -141,13 +144,19 @@ function Show-Entrance($control) {
 }
 
 function Update-Buttons {
+    $manual = $state.Report.Support
+    $ui.Support.Visibility = if ($manual) { 'Visible' } else { 'Collapsed' }
+    $ui.SupportHome.Visibility = if ($manual -and $manual.Home -ne $manual.Url) { 'Visible' } else { 'Collapsed' }
+    $ui.CopyModel.Visibility = if ($manual.Model) { 'Visible' } else { 'Collapsed' }
+    $ui.Count.Visibility = if ($manual) { 'Collapsed' } else { 'Visible' }
+    $ui.Inventory.Visibility = if ($manual) { 'Collapsed' } else { 'Visible' }
     $n = @($state.Checks | Where-Object IsChecked).Count
     $ui.Count.Text = "Выбрано: $n"
     $can = !$state.Busy -and !$state.Done
     $ui.Install.Content = if ($state.Done) { 'Повторить установку' } else { 'Установить выбранные' }
-    $ui.Install.Visibility = if ($state.Done -and !$state.Retry.Count) { 'Collapsed' } else { 'Visible' }
+    $ui.Install.Visibility = if ($manual -or ($state.Done -and !$state.Retry.Count)) { 'Collapsed' } else { 'Visible' }
     $ui.Install.IsEnabled = ($can -and $n -gt 0) -or (!$state.Busy -and $state.Done -and $state.Retry.Count -gt 0)
-    $ui.All.Visibility = if ($state.Done) { 'Collapsed' } else { 'Visible' }
+    $ui.All.Visibility = if ($manual -or $state.Done) { 'Collapsed' } else { 'Visible' }
     $ui.All.IsEnabled = $can -and $state.Checks.Count -gt 0
     $ui.Refresh.IsEnabled = !$state.Busy
     $ui.Rows.IsEnabled = !$state.Busy -and !$state.Done
@@ -244,6 +253,12 @@ function Add-DeviceRow($device, $offer) {
     $status.TextWrapping = 'Wrap'
     $status.Margin = '10,0,0,0'
     $status.Text = if ($offer) { 'Обновление' } else { 'Нет предложения' }
+    if ($state.Report.Support) {
+        $status.Text = ''
+        $previous = $state.PreviousDrivers[$device.Key]
+        if ($previous -and !$device.Missing -and $device.Code -eq 0 -and $device.Version -and
+            ($previous.Missing -or $previous.Version -ne $device.Version)) { $status.Text = 'Версия изменилась' }
+    }
     if ($device.Missing) { $status.Text = 'Нет драйвера'; $status.Foreground = '#F9C68E' }
     $activity = [Windows.Controls.StackPanel]::new()
     $activity.VerticalAlignment = 'Center'
@@ -281,6 +296,11 @@ function Show-Report {
     $r = $state.Report
     $pc = $r.Pc
     $ui.Model.Text = "$($pc.Model)  ·  $($pc.Maker)"
+    if ($r.Support) {
+        $state.Inventory = $true
+        $ui.Model.Text = "$($r.Support.Model)  ·  $($r.Support.Vendor)"
+        $ui.Support.Content = "Драйверы $($r.Support.Vendor)"
+    }
     $ui.Specs.Text = (@($pc.Cpu,$pc.Gpu) | Where-Object { $_ }) -join '   /   '
     $ui.System.Text = "$($pc.Windows)  ·  $($pc.Build)     /     Устройств: $($pc.Devices.Count)"
     $ui.Source.Text = $r.Note
@@ -297,7 +317,9 @@ function Show-Report {
         if (!$byDevice[$device.Key] -and ($device.Missing -or $state.Inventory)) { Add-DeviceRow $device $null }
     }
     $ui.Inventory.Content = if ($state.Inventory) { 'Только обновления' } else { 'Все устройства' }
-    $ui.Status.Text = if (!$r.Updates.Count) {
+    $ui.Status.Text = if ($r.Support) {
+        'Сверьте модель и версию Windows на сайте производителя. После установки нажмите «Проверить снова», чтобы увидеть изменения.'
+    } elseif (!$r.Updates.Count) {
         'Нет подтверждённых обновлений. Устройства без подходящих пакетов нельзя выбрать для установки.'
     } else { 'Установка доступна только для проверенных совпадений. Выберите нужные драйверы.' }
     Update-Buttons
@@ -374,6 +396,10 @@ function Start-DriverWork($install) {
         $command = 'Install-DriverSelection $selection $queue'
     } else {
         $state.Phase = 'scanning'
+        $state.PreviousDrivers = @{}
+        if ($state.Report.Support) {
+            foreach ($device in $state.Report.Pc.Devices) { $state.PreviousDrivers[$device.Key] = $device }
+        }
         $state.Done = $false
         $state.Inventory = $false
         $state.Report = $null
@@ -458,6 +484,17 @@ $ui.Inventory.Add_Click({
     Show-Report
     foreach ($check in $state.Checks) { $check.IsChecked = $picked -contains $check.Tag.Device.Key }
     Update-Buttons
+})
+function Open-DriverSupport([uri]$url) {
+    if ($url.Scheme -ne 'https' -or $url.Host -notin 'www.acer.com','www.msi.com' -or !$url.IsDefaultPort -or $url.UserInfo) { return }
+    try { [void][Diagnostics.Process]::Start($url.AbsoluteUri) }
+    catch { $ui.Status.Text = 'Не удалось открыть сайт производителя.' }
+}
+$ui.Support.Add_Click({ Open-DriverSupport $state.Report.Support.Url })
+$ui.SupportHome.Add_Click({ Open-DriverSupport $state.Report.Support.Home })
+$ui.CopyModel.Add_Click({
+    try { [Windows.Clipboard]::SetText($state.Report.Support.Model); $ui.Status.Text = 'Модель скопирована.' }
+    catch { $ui.Status.Text = 'Не удалось скопировать модель.' }
 })
 $ui.Refresh.Add_Click({ Start-DriverWork $false })
 $ui.Install.Add_Click({

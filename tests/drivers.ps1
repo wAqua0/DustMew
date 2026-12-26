@@ -14,6 +14,33 @@ function Finish-Work {
 }
 
 . $driverEngine
+& {
+    $pc=[pscustomobject]@{Maker='Acer'; Model='Aspire A515-57'; Board='Test'; Laptop=$true; X64=$true; Build=26100
+        Devices=@([pscustomobject]@{Name='Network';Key='net';Version='2.0';Code=0;Missing=$false})}
+    function Get-Hardware { $pc }
+    $state.PreviousDrivers=@{net=@{Version='1.0'}}
+    $state.Report=Get-DriverReport
+    Assert-Driver ($state.Report.Support.Url -eq 'https://www.acer.com/us-en/support/product-support/Aspire_A515-57/downloads') 'Acer product page'
+    Show-Report
+    Assert-Driver ($ui.Support.IsVisible -or $ui.Support.Visibility -eq 'Visible') 'Missing OEM support link'
+    Assert-Driver (!$state.Checks.Count -and $ui.Install.Visibility -eq 'Collapsed' -and $ui.Rows.Children.Count -eq 1) 'Manual driver view'
+    $pc.Model='Aspire ../test'
+    $support=Get-DriverSupport $pc
+    Assert-Driver ($support.Url -eq $support.Home) 'Untrusted model in URL'
+    $pc.Maker='Micro-Star International Co., Ltd.'
+    $pc.Model='Katana 15 B13VFK'
+    $state.Report=Get-DriverReport
+    Show-Report
+    Assert-Driver ($state.Report.Support.Url -eq 'https://www.msi.com/support/download/' -and $ui.SupportHome.Visibility -eq 'Collapsed' -and
+        $ui.Support.Content -eq 'Драйверы MSI' -and !$state.Report.Updates.Count) 'MSI notebook lookup'
+    $pc.Laptop=$false
+    $pc|Add-Member NoteProperty BoardMaker 'MSI'
+    $pc.Board='MAG B650 TOMAHAWK WIFI (MS-7D75)'
+    $support=Get-DriverSupport $pc
+    Assert-Driver ($support.Url -eq 'https://www.msi.com/Motherboard/MAG-B650-TOMAHAWK-WIFI/support') 'MSI board page'
+    $state.Report=$null
+    $state.Inventory=$false
+}
 # Exercise the inventory path without querying the machine running the tests.
 & {
     function Get-CimInstance($className,$Property,$Filter) {

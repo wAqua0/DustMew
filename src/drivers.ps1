@@ -458,6 +458,33 @@ $driverEngine = {
         $best.Values | Sort-Object @{Expression={$_.Device.Missing};Descending=$true}, @{Expression={$_.Device.Name}}
     }
 
+    function Get-DriverSupport($pc) {
+        # A support page is not evidence that a specific package fits this PC.
+        if ($pc.Maker -in 'Acer','Acer Inc.','Acer Incorporated') {
+            $supportPage = 'https://www.acer.com/us-en/support/drivers-and-manuals'
+            $url = $supportPage
+            if ($pc.Model -match '^(Aspire|Nitro|Swift|TravelMate|Predator|Veriton|Extensa) [A-Z0-9][A-Z0-9 -]{1,48}\z') {
+                $slug = $pc.Model -replace ' +','_'
+                $url = "https://www.acer.com/us-en/support/product-support/$slug/downloads"
+            }
+            return @{ Vendor='Acer'; Url=$url; Home=$supportPage; Model=$pc.Model }
+        }
+        $makers = 'MSI','Micro-Star International Co., Ltd.','Micro-Star International Co., Ltd'
+        if ($pc.Maker -in $makers -or (!$pc.Laptop -and $pc.BoardMaker -in $makers)) {
+            $supportPage = 'https://www.msi.com/support/download/'
+            $url = $supportPage
+            $product = $pc.Model
+            if (!$pc.Laptop -and $pc.BoardMaker -in $makers -and $pc.Board -match '^(.+?) \(MS-[A-Z0-9]{4}\)\z') {
+                $product = $Matches[1]
+                if ($product -match '^[A-Z0-9][A-Z0-9 -]{2,64}\z') {
+                    $slug = $product -replace ' +','-'
+                    $url = "https://www.msi.com/Motherboard/$slug/support"
+                }
+            }
+            return @{ Vendor='MSI'; Url=$url; Home=$supportPage; Model=$product }
+        }
+    }
+
     function Get-DriverReport {
         $pc = Get-Hardware
         $model = Get-AsusModel $pc
@@ -497,7 +524,11 @@ $driverEngine = {
                 $note = "Не удалось проверить каталог $vendor для этой модели и версии Windows."
             }
         }
-        [pscustomobject]@{ Pc=$pc; Updates=$updates; Note=$note }
+        $support = if (!$model) { Get-DriverSupport $pc }
+        if ($support) {
+            $note = "$($support.Vendor)  /  Ручная проверка драйверов"
+        }
+        [pscustomobject]@{ Pc=$pc; Updates=$updates; Note=$note; Support=$support }
     }
 
     function Send-Status($queue, $item, $text, $percent = -1, $activity = '', $detail = '') {
