@@ -105,7 +105,22 @@ pub struct Draft {
     pub stat: Stat,
     pub reviewed: bool,
 }
+type Job = Box<dyn FnOnce() + Send>;
+
+// Exiting the issuing thread signals pending Windows directory watches.
+// Sleep on the channel between jobs so unchanged manifests stay reusable.
+pub fn worker() -> std::sync::mpsc::Sender<Job> {
+    let (tx, rx) = std::sync::mpsc::channel::<Job>();
+    std::thread::spawn(move || {
+        for job in rx {
+            job();
+        }
+    });
+    tx
+}
+
 pub struct Ui {
+    pub worker: std::sync::mpsc::Sender<Job>,
     pub h: HWND,
     pub path: Paths,
     pub pref: Prefs,
@@ -225,21 +240,34 @@ impl Ui {
         let tx = self.tx.clone();
         self.tray_update(None);
         self.redraw();
-        std::thread::spawn(move || {
-            let result = work(p, stop);
-            let _ = tx.send(result);
-            unsafe {
-                PostMessageW(h as _, DONE, 0, 0);
-            }
-        });
+        self.worker
+            .send(Box::new(move || {
+                let result = work(p, stop);
+                let _ = tx.send(result);
+                unsafe {
+                    PostMessageW(h as _, DONE, 0, 0);
+                }
+            }))
+            .expect("RustMew scan worker stopped");
     }
     pub fn refresh(&mut self) {
+        self.scan_files(false);
+    }
+    pub fn scan_files(&mut self, scheduled: bool) {
+        let previous = if scheduled { self.scan.clone() } else { None };
         let pref = self.pref.clone();
         self.start("Проверка", move |p, stop| {
             let start = Instant::now();
             let (apps, all) = discovery::detect(&p, &pref, &stop);
             let rules = rules(&p, &pref, &apps);
-            let scan = scanner::run(&p, rules, &stop, None, &pref.disabled_logs);
+            let scan = scanner::scan(
+                &p,
+                rules,
+                &stop,
+                None,
+                &pref.disabled_logs,
+                previous.as_ref(),
+            );
             Reply::Scanned(scan.map(|s| (apps, all, s)), start.elapsed().as_millis())
         })
     }

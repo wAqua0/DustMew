@@ -42,6 +42,79 @@ impl Drop for Test {
     }
 }
 const NO: AtomicBool = AtomicBool::new(false);
+#[test]
+fn scheduled_scan_reuses_only_unchanged_rules() {
+    let t = Test::new();
+    let p = &t.0;
+    let worker = ui::worker();
+    let nested = t.file("Local/Temp/sub/data.tmp");
+    let dump = t.file("Local/CrashDumps/test.dmp");
+    let check = |old: Option<&Scan>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let paths = p.clone();
+        let old = old.cloned();
+        worker
+            .send(Box::new(move || {
+                let rules = rules(&paths, &Prefs::default(), &[]);
+                let result = scan(&paths, rules, &NO, None, &Default::default(), old.as_ref());
+                tx.send(result).unwrap();
+            }))
+            .unwrap();
+        rx.recv().unwrap().unwrap()
+    };
+    let reused = |a: &Scan, b: &Scan, i: usize| {
+        Arc::ptr_eq(
+            a.manifests[i].as_ref().unwrap(),
+            b.manifests[i].as_ref().unwrap(),
+        )
+    };
+    // Let Windows report any delayed metadata changes from creating the test tree.
+    let initial = check(None);
+    let first = check(Some(&initial));
+    let idle = check(Some(&first));
+    assert!(reused(&first, &idle, 0) && reused(&first, &idle, 1));
+    fs::write(&nested, b"changed").unwrap();
+    t.file("Local/D3DSCache/test.bin");
+    let changed = check(Some(&idle));
+    assert!(!reused(&idle, &changed, 0) && reused(&idle, &changed, 1));
+    assert_eq!(changed.stats[0].bytes, 7);
+    assert_eq!(changed.stats[2].bytes, 4);
+    let fresh = check(None);
+    assert!(!reused(&changed, &fresh, 1));
+    fs::write(&dump, b"modified after scan").unwrap();
+    assert_eq!(delete(p, changed, "system.crash").count, 0);
+    assert!(dump.exists());
+}
+
+#[test]
+fn scheduled_scan_retries_locked_files_and_honors_exclusions() {
+    let t = Test::new();
+    let p = &t.0;
+    let file = t.file("Local/Temp/held.tmp");
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&file)
+        .unwrap();
+    let check = |old: Option<&Scan>, disabled: &BTreeSet<PathBuf>| {
+        scan(
+            p,
+            rules(p, &Prefs::default(), &[]),
+            &NO,
+            None,
+            disabled,
+            old,
+        )
+        .unwrap()
+    };
+    let first = check(None, &Default::default());
+    assert_eq!(first.stats[0].count, 0);
+    drop(lock);
+    let free = check(Some(&first), &Default::default());
+    assert_eq!(free.stats[0].count, 1);
+    let hidden = check(Some(&free), &BTreeSet::from([p.local.join("Temp")]));
+    assert_eq!(hidden.stats[0].count, 0);
+}
 fn delete(p: &Paths, s: Scan, id: &str) -> cleaner::ResultInfo {
     cleaner::clean(
         p,

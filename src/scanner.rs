@@ -1,10 +1,10 @@
 use super::*;
-use std::io::{BufWriter, Seek, SeekFrom};
+use std::io::{BufWriter, Seek};
 use std::os::windows::{
     fs::{MetadataExt, OpenOptionsExt},
     io::AsRawHandle,
 };
-use windows_sys::Win32::Storage::FileSystem::*;
+use windows_sys::Win32::{Storage::FileSystem::*, System::Threading::WaitForSingleObject};
 pub type Id = (u32, u64, u64);
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
@@ -149,10 +149,63 @@ pub struct Stat {
     pub skipped: BTreeMap<&'static str, u64>,
     pub status: String,
 }
+// A change handle is one-shot. Keep it armed across timer ticks until the rule is scanned again.
+struct Watch {
+    handle: isize,
+    folder: Id,
+}
+impl Drop for Watch {
+    fn drop(&mut self) {
+        unsafe {
+            FindCloseChangeNotification(self.handle as HANDLE);
+        }
+    }
+}
+impl Watch {
+    fn start(path: &Path, recursive: bool, folder: Id) -> Option<Self> {
+        let flags = FILE_NOTIFY_CHANGE_FILE_NAME
+            | FILE_NOTIFY_CHANGE_DIR_NAME
+            | FILE_NOTIFY_CHANGE_ATTRIBUTES
+            | FILE_NOTIFY_CHANGE_LAST_WRITE
+            | FILE_NOTIFY_CHANGE_SIZE
+            | FILE_NOTIFY_CHANGE_SECURITY
+            | FILE_NOTIFY_CHANGE_CREATION;
+        let h =
+            unsafe { FindFirstChangeNotificationW(wide(path).as_ptr(), recursive.into(), flags) };
+        (h != INVALID_HANDLE_VALUE).then(|| Self {
+            handle: h as isize,
+            folder,
+        })
+    }
+    fn unchanged(&self, path: &Path) -> bool {
+        identity(path, true) == Some(self.folder)
+            && unsafe { WaitForSingleObject(self.handle as HANDLE, 0) } == WAIT_TIMEOUT
+    }
+}
+
+pub struct Manifest {
+    pub file: Option<File>,
+    watches: Vec<Option<Watch>>,
+    since: Instant,
+}
+impl Manifest {
+    fn unchanged(&self, p: &Paths, rule: &Rule) -> bool {
+        // Lock releases do not necessarily signal a directory change.
+        self.since.elapsed().as_secs() < 7200
+            && self.watches.len() == rule.roots.len()
+            && self.watches.iter().zip(&rule.roots).all(|(watch, path)| match watch {
+                Some(w) => profile_valid(p, rule, path) && w.unchanged(path),
+                None => matches!(fs::symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound),
+            })
+    }
+}
+
+#[derive(Clone)]
 pub struct Scan {
     pub rules: Vec<Rule>,
     pub stats: Vec<Stat>,
-    pub file: File,
+    pub manifests: Vec<Option<Arc<Manifest>>>,
+    pub excluded: BTreeSet<PathBuf>,
     pub complete: bool,
 }
 impl Scan {
@@ -193,15 +246,24 @@ pub fn run(
     p: &Paths,
     rules: Vec<Rule>,
     cancel: &AtomicBool,
-    mut preview: Option<&mut dyn Write>,
+    preview: Option<&mut dyn Write>,
     disabled: &BTreeSet<PathBuf>,
 ) -> io::Result<Scan> {
-    // The one-shot inspection has no deletion manifest or cleanup path.
-    let mut out = BufWriter::new(if p.inspect {
-        File::options().write(true).open("NUL")?
-    } else {
-        scratch(p)?
-    });
+    scan(p, rules, cancel, preview, disabled, None)
+}
+
+pub fn scan(
+    p: &Paths,
+    rules: Vec<Rule>,
+    cancel: &AtomicBool,
+    mut preview: Option<&mut dyn Write>,
+    disabled: &BTreeSet<PathBuf>,
+    previous: Option<&Scan>,
+) -> io::Result<Scan> {
+    let tracked = !p.inspect && preview.is_none();
+    let previous = previous.filter(|old| tracked && old.complete && old.excluded == *disabled);
+    let mut manifests = vec![None; rules.len()];
+    let mut watch_budget = 64;
     let mut seen = HashSet::new();
     let mut stats = vec![Stat::default(); rules.len()];
     let mut complete = true;
@@ -221,11 +283,44 @@ pub fn run(
             }
             continue;
         }
+        // Overlapping roots must go through the shared file-ID deduplication pass together.
+        let reusable = tracked
+            && r.custom.is_none()
+            && r.roots.len() <= watch_budget
+            && !rules.iter().enumerate().any(|(i, other)| {
+                i != ix
+                    && other
+                        .roots
+                        .iter()
+                        .any(|b| r.roots.iter().any(|a| within(a, b) || within(b, a)))
+            });
+        if reusable {
+            watch_budget -= r.roots.len();
+            if let Some(old) = previous.filter(|old| {
+                old.rules.get(ix).is_some_and(|prior| {
+                    prior.id == r.id
+                        && prior.roots == r.roots
+                        && prior.kind == r.kind
+                        && prior.recursive == r.recursive
+                })
+            }) {
+                if let Some(m) = &old.manifests[ix] {
+                    if m.unchanged(p, r) {
+                        manifests[ix] = Some(m.clone());
+                        *s = old.stats[ix].clone();
+                        continue;
+                    }
+                }
+            }
+        }
+        let mut watches = Vec::new();
+        let mut out = None;
         for (j, root) in r.roots.iter().enumerate() {
             if logs::excluded(disabled, root) {
                 continue;
             }
             if matches!(fs::symlink_metadata(root),Err(e) if e.kind()==io::ErrorKind::NotFound) {
+                watches.push(None);
                 continue;
             }
             if !profile_valid(p, r, root) {
@@ -236,6 +331,11 @@ pub fn run(
                 s.status = "Нет доступа".into();
                 continue;
             };
+            if reusable {
+                if let Some(watch) = Watch::start(root, r.recursive, folder) {
+                    watches.push(Some(watch));
+                }
+            }
             let mut stack = vec![root.clone()];
             while let Some(d) = stack.pop() {
                 if cancel.load(Ordering::Relaxed) {
@@ -299,20 +399,23 @@ pub fn run(
                                 s.count += 1;
                                 s.bytes += stamp.size;
                                 reason = "включено";
-                                if p.inspect {
-                                    continue;
+                                if tracked {
+                                    if out.is_none() {
+                                        out = Some(BufWriter::new(scratch(p)?));
+                                    }
+                                    let writer = out.as_mut().unwrap();
+                                    serde_json::to_writer(
+                                        &mut *writer,
+                                        &Entry {
+                                            rule: ix,
+                                            root: j,
+                                            folder,
+                                            path: path.clone(),
+                                            stamp,
+                                        },
+                                    )?;
+                                    writer.write_all(b"\n")?;
                                 }
-                                serde_json::to_writer(
-                                    &mut out,
-                                    &Entry {
-                                        rule: ix,
-                                        root: j,
-                                        folder,
-                                        path: path.clone(),
-                                        stamp,
-                                    },
-                                )?;
-                                out.write_all(b"\n")?;
                             }
                             Ok(_) => reason = "уже учтено",
                             Err(e) => {
@@ -338,16 +441,27 @@ pub fn run(
                 }
             }
         }
-    }
-    out.flush()?;
-    let mut file = out.into_inner().map_err(|e| e.into_error())?;
-    if !p.inspect {
-        file.seek(SeekFrom::Start(0))?;
+        if !s.status.is_empty() || !s.skipped.is_empty() || watches.len() != r.roots.len() {
+            watches.clear();
+        }
+        let file = if let Some(writer) = out {
+            let mut file = writer.into_inner().map_err(|e| e.into_error())?;
+            file.rewind()?;
+            Some(file)
+        } else {
+            None
+        };
+        manifests[ix] = Some(Arc::new(Manifest {
+            file,
+            watches,
+            since: Instant::now(),
+        }));
     }
     Ok(Scan {
         rules,
         stats,
-        file,
+        manifests,
+        excluded: disabled.clone(),
         complete: complete && !cancel.load(Ordering::Relaxed),
     })
 }

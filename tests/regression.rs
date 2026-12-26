@@ -152,7 +152,8 @@ fn automatic_app_caches_keep_system_and_custom_choices_separate() {
             rules.len()
         ],
         rules,
-        file: File::create(p.home.join("empty")).unwrap(),
+        manifests: vec![],
+        excluded: Default::default(),
         complete: true,
     };
     let auto = scan.cleanup_ids(&prefs);

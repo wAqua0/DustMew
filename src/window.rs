@@ -331,7 +331,7 @@ impl Ui {
                     if IsWindowVisible(h) != 0 {
                         self.check_update_if_due();
                     }
-                    self.refresh()
+                    self.scan_files(true)
                 }
                 2 if self.busy == "Очистка" => {
                     self.tray_update(None);
@@ -511,6 +511,7 @@ pub unsafe fn run() {
     };
     let (tx, rx) = std::sync::mpsc::channel();
     let mut ui = Ui {
+        worker: ui::worker(),
         h,
         path,
         pref,

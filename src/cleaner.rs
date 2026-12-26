@@ -193,7 +193,12 @@ pub fn clean(
     let before = if bin.is_none() { free(&drives) } else { None };
     let count = scan.selected(selected).1;
     let mut processed = 0;
-    for line in BufReader::new(scan.file).lines() {
+    let files = scan
+        .manifests
+        .iter()
+        .flatten()
+        .filter_map(|m| m.file.as_ref());
+    for line in files.flat_map(|file| BufReader::new(file).lines()) {
         if cancel.load(Ordering::Relaxed) {
             info.stopped = true;
             break;
