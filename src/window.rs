@@ -333,16 +333,9 @@ impl Ui {
                 return Some(1);
             }
             WM_TIMER => match w {
-                1 => {
-                    if !matches!(self.page, Page::Main | Page::Apps) || !self.busy.is_empty() {
-                        SetTimer(h, 1, 60_000, None);
-                        return Some(0);
-                    }
-                    if IsWindowVisible(h) != 0 {
-                        self.check_update_if_due();
-                    }
-                    self.scan_files(true)
-                }
+                1 => self.scheduled_scan(),
+                11 => self.deliver_notices(),
+                12 => self.pause_scan_if_needed(),
                 2 if self.busy == "Очистка" => {
                     self.tray_update(None);
                     if !self.motion && IsWindowVisible(h) != 0 {
@@ -524,6 +517,8 @@ pub unsafe fn run() {
         worker: ui::worker(),
         cadence: background::Cadence::current(),
         scan_started: start,
+        auto_scan: Default::default(),
+        pending_notices: Default::default(),
         h,
         path,
         pref,
@@ -613,7 +608,7 @@ pub unsafe fn run() {
     );
     ui.frame_timer = timer;
 
-    ui.refresh();
+    ui.scheduled_scan();
     STATE.with(|slot| *slot.borrow_mut() = Some(ui));
     let mut msg = MSG::default();
     loop {

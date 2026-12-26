@@ -295,8 +295,10 @@ impl ui::Ui {
                 .join()
                 .unwrap_or_default();
             if n > 0 && self.pref.notify {
-                self.cleanup_balloon = false;
-                self.tray_update(Some(&format!("Удалено старых архивов журналов: {n}")));
+                self.notify(
+                    background::Notice::Archives,
+                    format!("Удалено старых архивов журналов: {n}"),
+                );
             }
             if !*self.logs.stop.lock().unwrap() {
                 unsafe {
@@ -304,6 +306,12 @@ impl ui::Ui {
                 }
                 return;
             }
+        }
+        if self.gaming() {
+            unsafe {
+                SetTimer(self.h, 8, 30_000, None);
+            }
+            return;
         }
         let dirs = self.pref.archives.clone();
         let disabled = self.pref.disabled_logs.clone();
@@ -353,14 +361,17 @@ impl ui::Ui {
                     if let Some(message) = additions(&old, self.logs.previous.as_ref().unwrap()) {
                         self.path.trace(&message);
                         if self.pref.notify {
-                            self.cleanup_balloon = false;
-                            self.tray_update(Some(&message));
+                            self.notify(background::Notice::Logs, message);
                         }
                     }
                 }
             }
             self.reset_log_interval();
         } else {
+            if self.gaming() {
+                self.reset_log_interval();
+                return;
+            }
             let paths = self.path.clone();
             let extra = self.pref.log_folders.clone();
             self.logs.job = Some(std::thread::spawn(move || snapshot(&paths, &extra)));

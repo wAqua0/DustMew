@@ -231,7 +231,9 @@ impl Ui {
             ShowWindow(self.h, SW_SHOW);
             SetForegroundWindow(self.h);
             SetFocus(self.h);
-            if opening && page == Main && self.scan.is_some() {
+            if opening && page == Main && self.auto_scan == background::AutoScan::Deferred {
+                self.refresh();
+            } else if opening && page == Main && self.scan.is_some() {
                 self.start("Проверка", |p, _| ui::Reply::Bin(recycle::scan(&p)));
             }
         }

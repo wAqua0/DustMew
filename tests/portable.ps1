@@ -270,8 +270,16 @@ try{
     Assert-AnchoredClick 105 271
     if(!(Test-Path "$data\recycle-bin.fixture")){throw 'Cancel emptied the bin'}
     Assert-AnchoredClick 174 158
+    Add-FixtureFile 'fullscreen.fixture' 0
     Assert-AnchoredClick 271 271
     Wait-EventLog 'Удалено файлов: 1 \(64 МБ\)'
+    Wait-EventLog '^deferred notification'
+    Send-Slate 275 11 0
+    if(Select-String -Path $log -Pattern '^notification ready' -Quiet){throw 'Notification interrupted fullscreen'}
+    Rename-Item "$data\fullscreen.fixture" 'windowed.fixture'
+    Send-Slate 275 11 0
+    Send-Slate 275 11 0
+    if(@(Select-String -Path $log -Pattern '^notification ready').Count -ne 1){throw 'Expected one deferred notification'}
     $returned=[SlateTest]::Bounds($hwnd)
     if($returned.X -ne $prompt.X-32 -or $returned.Y -ne $compact.Y){throw 'Cleanup moved the panel'}
     if(![SlateTest]::MovePanel($hwnd,$compact.X,$compact.Y)){throw 'Could not restore fixture'}
@@ -449,6 +457,11 @@ try{
     Wait-EventLog 'total=20480'
     $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
     Wait-EventLog '^indicator 20480 49df94'
+    Rename-Item "$data\windowed.fixture" 'fullscreen.fixture'
+    Send-Slate 275 1 0
+    Wait-EventLog '^deferred scan'
+    if(@(Select-String -Path $log -Pattern '^scan ').Count -ne 1){throw 'Scanned during fullscreen'}
+    Rename-Item "$data\fullscreen.fixture" 'windowed.fixture'
     # Exercise WM_TIMER while hidden, without reserving gigabytes on disk.
     $sample="$data\Portable\Cache\sample.tmp"
     fsutil sparse setflag $sample

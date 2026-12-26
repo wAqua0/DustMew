@@ -131,6 +131,7 @@ impl ui::Ui {
             || !self.pref.watch_hangs
             || self.busy == "Очистка"
             || self.driver.is_some()
+            || self.gaming()
         {
             return;
         }
@@ -156,8 +157,10 @@ impl ui::Ui {
             false
         });
         if !closed.is_empty() && self.pref.notify {
-            self.cleanup_balloon = false;
-            self.tray_update(Some(&format!("Окно закрыто • {}", closed.join(", "))));
+            self.notify(
+                background::Notice::Hangs,
+                format!("Окно закрыто • {}", closed.join(", ")),
+            );
         }
         for app in current {
             let phase = self

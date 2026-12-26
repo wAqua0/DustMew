@@ -123,6 +123,8 @@ pub struct Ui {
     pub worker: std::sync::mpsc::Sender<Job>,
     pub cadence: background::Cadence,
     pub scan_started: Instant,
+    pub auto_scan: background::AutoScan,
+    pub pending_notices: BTreeMap<background::Notice, String>,
     pub h: HWND,
     pub path: Paths,
     pub pref: Prefs,
@@ -260,6 +262,14 @@ impl Ui {
             return;
         }
         self.scan_started = Instant::now();
+        self.auto_scan = if scheduled {
+            unsafe {
+                SetTimer(self.h, 12, 3000, None);
+            }
+            background::AutoScan::Running
+        } else {
+            background::AutoScan::Idle
+        };
         unsafe {
             SetTimer(self.h, 1, self.cadence.scan_ms, None);
         }
@@ -291,6 +301,18 @@ impl Ui {
             return;
         }
         let stopped = self.cancel.load(Ordering::Relaxed);
+        if matches!(msg, Reply::Scanned(..)) {
+            unsafe {
+                KillTimer(self.h, 12);
+            }
+            if self.auto_scan == background::AutoScan::Deferred {
+                // Keep the last complete snapshot until the deferred job can run.
+                self.tray_update(None);
+                self.redraw();
+                return;
+            }
+            self.auto_scan = background::AutoScan::Idle;
+        }
         match msg {
             Reply::Scanned(Ok((apps, all, s)), ms) if s.complete && !stopped => {
                 self.apps = apps;
@@ -340,8 +362,7 @@ impl Ui {
                 self.path.trace(&result);
                 self.result = result;
                 if self.pref.notify {
-                    self.cleanup_balloon = true;
-                    self.tray_update(Some(&self.result.clone()))
+                    self.notify(background::Notice::Cleanup, self.result.clone())
                 }
                 self.refresh()
             }
@@ -717,6 +738,9 @@ impl Ui {
                 match i {
                     0 => {
                         self.pref.notify = !self.pref.notify;
+                        if !self.pref.notify {
+                            self.deliver_notices();
+                        }
                         self.check_update_if_due();
                     }
                     1 => self.pref.confirm = !self.pref.confirm,

@@ -242,6 +242,7 @@ impl ui::Ui {
                 .updates
                 .last_check
                 .is_none_or(|t| t.elapsed().as_secs() >= 6 * 3600)
+            && !self.gaming()
         {
             self.check_update();
         }
