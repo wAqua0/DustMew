@@ -157,7 +157,7 @@ impl Ui {
             }
             if !parent_off && !(off && mode == List::Archives) {
                 self.hit(c, switch, 308, y + 2, 70, 37, "");
-                c.switch(318, y + 9, on, self.phase(switch));
+                c.square_toggle(347, y + 10, on, self.phase(switch));
             } else {
                 c.text("Выкл.", 310, y, 58, 41, 13, 500, MUTED, DT_RIGHT);
             }

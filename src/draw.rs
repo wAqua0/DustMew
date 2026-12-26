@@ -272,23 +272,23 @@ impl Canvas {
             gp::GdipDeletePen(pen);
         }
     }
-    pub fn switch(&self, x: i32, y: i32, on: bool, t: f32) {
-        let ease = t * t * (3. - 2. * t);
-        let pos = if on { ease } else { 1. - ease };
-        let stretch = 20. * pos * (1. - pos);
-        let offset = (27. - stretch) * pos;
-        self.fill(x, y, 51, 24, 12, if on { WHITE } else { 0x45454a });
-        self.fill_px(
-            [
-                x as f32 + 3. + offset,
-                y as f32 + 3.,
-                18. + stretch,
-                18.,
-                9.,
-            ]
-            .map(|v| v * self.scale),
-            if on { BG } else { 0xcacacf },
-        );
+    pub fn square_toggle(&self, x: i32, y: i32, on: bool, t: f32) {
+        let edge = self.p(22) as f32;
+        let inner = edge - 2. * self.p(3) as f32;
+        let square = |size: f32, color| {
+            // GDI+ samples at integer pixel centers. Keep resting edges between pixels.
+            let inset = (edge - size) * 0.5 - 0.5;
+            let left = self.p(x) as f32 + inset;
+            let top = self.p(y) as f32 + inset;
+            self.fill_px([left, top, size, size, 0.], color);
+        };
+        square(edge, LILAC);
+        square(inner, BG);
+        let scale = motion::ease(if on { t } else { 1. - t });
+        if scale > 0. {
+            let mark = inner - 2. * (inner * 0.25).round();
+            square(mark * scale, LILAC);
+        }
     }
     pub fn bell(&self, x: i32, y: i32, badge: bool, hot: bool, angle: f32) {
         let color = if hot || badge { LILAC } else { WHITE };

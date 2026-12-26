@@ -177,7 +177,12 @@ impl Ui {
     pub fn phase(&self, action: Action) -> f32 {
         match self.transition {
             Some((a, start)) if a == action && self.motion => {
-                (start.elapsed().as_secs_f32() / 0.24).min(1.)
+                let duration = match action {
+                    Sub => 0.24,
+                    Category(_) if self.page == Apps => 0.24,
+                    _ => 0.10,
+                };
+                (start.elapsed().as_secs_f32() / duration).min(1.)
             }
             _ => 1.,
         }

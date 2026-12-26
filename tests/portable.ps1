@@ -133,6 +133,23 @@ function Save-Window([string]$name,[IntPtr]$handle=$hwnd){
     $g.ReleaseHdc($dc)
     $g.Dispose()
     if(!$success){throw "PrintWindow failed: $name"}
+    # Check the outline, gap and center in both states at the current Windows scale.
+    $scale=$width/400
+    $samples=@(switch($name){
+        'settings'     { @(369,65,$true),@(369,96,$false) }
+        'options'      { @(369,251,$true),@(369,317,$false) }
+        'logs'         { ,@(369,89,$false) }
+        'log-folders'  { ,@(358,177,$true) }
+        'log-excluded' { ,@(358,177,$false) }
+    })
+    foreach($sample in $samples){
+        $x,$y,$on=$sample
+        foreach($offset in -10,-6,0){
+            $pixel=$bitmap.GetPixel([int](($x+$offset)*$scale),[int]($y*$scale))
+            $lilac=($pixel.ToArgb() -band 0xffffff) -eq 0xb9baff
+            if($lilac -ne ($offset -eq -10 -or ($offset -eq 0 -and $on))){throw "Unexpected square toggle in $name at $x,$y offset $offset"}
+        }
+    }
     $bitmap.Save((Join-Path $PWD "screenshots\$name.png"),[Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
 }

@@ -153,7 +153,7 @@ impl Ui {
         self.hit(c, Category(i), x, y, WIDTH - 12 - x, h, "");
         if system {
             c.system(i, y + 3);
-            c.switch(330, y + 3, selected, self.phase(Category(i)));
+            c.square_toggle(358, y + 5, selected, self.phase(Category(i)));
         } else if automatic {
             c.fill(65, y + 13, 5, 5, 2, MUTED);
         } else {
@@ -394,7 +394,7 @@ impl Ui {
                 if enabled { WHITE } else { 0x81818a },
             );
             if let Some(on) = toggle {
-                c.switch(330, y + 4, on, self.phase(action));
+                c.square_toggle(358, y + 5, on, self.phase(action));
             } else if enabled {
                 c.line(366, y + 11, 371, y + 16, 1.7, LILAC);
                 c.line(371, y + 16, 366, y + 21, 1.7, LILAC);
@@ -429,7 +429,7 @@ impl Ui {
             self.hit(c, a, 14, y, 372, 42, "");
             c.label(name, 23, y, 283, 42, 16, WHITE);
             if a == LogAlerts {
-                c.switch(330, y + 9, self.pref.log_alerts, self.phase(a));
+                c.square_toggle(358, y + 10, self.pref.log_alerts, self.phase(a));
             } else {
                 if a == LogArchives {
                     c.text(
