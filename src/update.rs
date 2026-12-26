@@ -7,7 +7,7 @@ use windows_sys::Win32::{
 };
 use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 
-pub const BUILD: u32 = 7;
+pub const BUILD: u32 = 8;
 #[cfg(target_arch = "aarch64")]
 const EXECUTABLE: &str = "RustMew.arm64.exe";
 #[cfg(target_arch = "x86_64")]

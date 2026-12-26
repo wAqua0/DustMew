@@ -11,12 +11,12 @@
 
 <p align="center">
   <strong>Windows x64</strong> &nbsp;
-  <a href="https://github.com/wAqua0/RustMew/releases/download/v1.4.0/RustMew.exe">RustMew.exe</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/RustMew/releases/download/v1.4.0/RustMew.zip">RustMew.zip</a><br>
+  <a href="https://github.com/wAqua0/RustMew/releases/download/v1.5.0/RustMew.exe">RustMew.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/RustMew/releases/download/v1.5.0/RustMew.zip">RustMew.zip</a><br>
   <strong>Windows ARM64</strong> &nbsp;
-  <a href="https://github.com/wAqua0/RustMew/releases/download/v1.4.0/RustMew.arm64.exe">RustMew.arm64.exe</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/RustMew/releases/download/v1.4.0/RustMew.arm64.zip">RustMew.arm64.zip</a>
-  <br><sub>RustMew 1.4.0 · Без установки</sub>
+  <a href="https://github.com/wAqua0/RustMew/releases/download/v1.5.0/RustMew.arm64.exe">RustMew.arm64.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/RustMew/releases/download/v1.5.0/RustMew.arm64.zip">RustMew.arm64.zip</a>
+  <br><sub>RustMew 1.5.0 · Без установки</sub>
 </p>
 
 <p align="center">
