@@ -10,9 +10,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.exe"><strong>DustMew.exe</strong> (x64)</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.arm64.exe"><strong>DustMew.arm64.exe</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.zip">DustMew.zip</a> (обе версии)
+  <strong>Windows x64</strong> &nbsp;
+  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.exe">DustMew.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.zip">DustMew.zip</a><br>
+  <strong>Windows ARM64</strong> &nbsp;
+  <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.arm64.exe">DustMew.arm64.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/DustMew/releases/download/v1.2.0/DustMew.arm64.zip">DustMew.arm64.zip</a>
   <br><sub>DustMew 1.2.0 · Без установки</sub>
 </p>
 
@@ -125,7 +128,8 @@ Get-FileHash .\DustMew.exe -Algorithm SHA256
 | --- | --- |
 | `DustMew.exe` | `D18DCD2E86C88E555050228509CBF79D2DBEB316328C88F26144CBBC1AAF2CB1` |
 | `DustMew.arm64.exe` | `4D28027C900E955546322AAF8970E9E0AE266243F9BD6196401BBB20A8B0EFE9` |
-| `DustMew.zip` | `0A652E6B39BFBFB1FB8F96E2D4917E2ED9E8B6C9F717C94993821E04D0EDAB82` |
+| `DustMew.zip` | `38B9D5E40178B1258655EB8F7C22E2116869602227095236B9D603E44EA8CCAF` |
+| `DustMew.arm64.zip` | `0C44CDA8D416C97D62322FA2304CF2144B42561DC93C76C1EDAAA708F5E90F0B` |
 
 </details>
 
@@ -138,8 +142,8 @@ Get-FileHash .\DustMew.exe -Algorithm SHA256
 | --- | --- |
 | Проверки без очистки | `cargo +stable test --locked --bin dustmew regression::` |
 | Сборка без тестов | `cargo +stable build --release --locked` |
-| Тесты на временных данных и сборка в `dist` | `.\build.ps1` |
-| Сборка для ARM64 с установленными библиотеками MSVC ARM64 и целью Rust `aarch64-pc-windows-msvc` | `.\build.ps1 -Arm64` |
+| Тесты на временных данных и сборка EXE и ZIP для x64 в `dist` | `.\build.ps1` |
+| Сборка EXE и ZIP для ARM64 с установленными библиотеками MSVC ARM64 и целью Rust `aarch64-pc-windows-msvc` | `.\build.ps1 -Arm64` |
 | Проверка интерфейса в отдельном профиле | `.\tests\portable.ps1` в PowerShell 7 |
 
 Для проверки установленных приложений без удаления файлов выполните `.\DustMew.exe --inspect-installed "C:\путь\к\новой_папке"`. Родительская папка должна существовать. Отчёт и снимки экрана могут раскрыть список ваших программ. Не публикуйте их без проверки.

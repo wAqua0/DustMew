@@ -18,7 +18,9 @@ try {
     if ($LASTEXITCODE) { throw 'Build failed' }
     New-Item -ItemType Directory -Force -Path dist | Out-Null
     Copy-Item -LiteralPath "target\$target\release\dustmew.exe" -Destination "dist\$name" -Force
-    Get-Item -LiteralPath "dist\$name" | Select-Object FullName, Length
+    $zip = [IO.Path]::ChangeExtension("dist\$name", '.zip')
+    Compress-Archive -LiteralPath "dist\$name" -DestinationPath $zip -Force
+    Get-Item -LiteralPath "dist\$name", $zip | Select-Object FullName, Length
 } finally {
     $env:TEMP = $oldTemp
     $env:TMP = $oldTmp
