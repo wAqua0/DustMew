@@ -145,6 +145,14 @@ function Save-Window([string]$name,[IntPtr]$handle=$hwnd){
     }
     # Check the outline, gap and center in both states at the current Windows scale.
     $scale=$width/400
+    if($name -eq 'options'){
+        # A fixture cannot open the hardware scanner. It must not advertise a clickable arrow.
+        for($y=[int](137*$scale);$y -lt 152*$scale;$y++){
+            for($x=[int](363*$scale);$x -lt 375*$scale;$x++){
+                if($bitmap.GetPixel($x,$y).B -gt 140){throw 'Driver button looks enabled in test mode'}
+            }
+        }
+    }
     $samples=@(switch($name){
         'settings'     { @(369,65,$true),@(369,96,$false) }
         'options'      { @(369,251,$true),@(369,317,$false) }

@@ -33,8 +33,12 @@ fn launch(action: &str, white: bool) -> io::Result<bool> {
 }
 
 impl ui::Ui {
+    pub fn can_open_drivers(&self) -> bool {
+        !self.path.fixture && self.driver.is_none() && self.busy.is_empty()
+    }
+
     pub fn open_drivers(&mut self) {
-        if self.path.fixture || self.driver.is_some() || !self.busy.is_empty() {
+        if !self.can_open_drivers() {
             return;
         }
         let white = self.pref.white_theme;

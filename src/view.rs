@@ -364,7 +364,16 @@ impl Ui {
                 idle && !self.result.is_empty(),
                 None,
             ),
-            (Driver, "Драйверы", idle && self.driver.is_none(), None),
+            (
+                Driver,
+                if self.path.fixture {
+                    "Драйверы (режим теста)"
+                } else {
+                    "Драйверы"
+                },
+                self.can_open_drivers(),
+                None,
+            ),
             (Logs, "Журналы приложений", idle, None),
             (
                 ToggleHangs,
