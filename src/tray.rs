@@ -134,7 +134,7 @@ impl Ui {
             copy(
                 &mut d.szTip,
                 &format!(
-                    "DustMew · {label}\nК очистке: {}\nПроверка: {}",
+                    "RustMew · {label}\nК очистке: {}\nПроверка: {}",
                     size(n),
                     if self.last.is_empty() {
                         "не завершена"
@@ -145,7 +145,7 @@ impl Ui {
             );
             if let Some(text) = balloon {
                 d.uFlags |= NIF_INFO;
-                copy(&mut d.szInfoTitle, "DustMew");
+                copy(&mut d.szInfoTitle, "RustMew");
                 copy(&mut d.szInfo, text);
                 d.dwInfoFlags = NIIF_INFO;
             }
@@ -170,7 +170,7 @@ impl Ui {
             MessageBoxW(
                 self.h,
                 wide(text).as_ptr(),
-                wide("DustMew").as_ptr(),
+                wide("RustMew").as_ptr(),
                 MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
             ) == IDYES
         }
@@ -185,7 +185,7 @@ impl Ui {
                 && MessageBoxW(
                     self.h,
                     wide("Остановить очистку и выйти?").as_ptr(),
-                    wide("DustMew").as_ptr(),
+                    wide("RustMew").as_ptr(),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
                 ) != IDYES
             {

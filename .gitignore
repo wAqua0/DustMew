@@ -10,3 +10,5 @@
 !/release/*/dist/Dustmew.exe
 !/release/*/DustMew.exe
 !/release/*/DustMew.arm64.exe
+!/release/*/RustMew.exe
+!/release/*/RustMew.arm64.exe

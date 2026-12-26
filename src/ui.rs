@@ -193,7 +193,7 @@ impl Ui {
             MessageBoxW(
                 self.h,
                 wide(t).as_ptr(),
-                wide("DustMew").as_ptr(),
+                wide("RustMew").as_ptr(),
                 MB_OK | MB_ICONWARNING,
             );
         }

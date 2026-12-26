@@ -9,13 +9,13 @@ use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 
 pub const BUILD: u32 = 7;
 #[cfg(target_arch = "aarch64")]
-const EXECUTABLE: &str = "DustMew.arm64.exe";
+const EXECUTABLE: &str = "RustMew.arm64.exe";
 #[cfg(target_arch = "x86_64")]
-const EXECUTABLE: &str = "DustMew.exe";
-const REMOTE: &str = "https://github.com/wAqua0/DustMew.git";
-const ACCESS: &str = "Проверьте сеть и доступ GitHub к DustMew.";
+const EXECUTABLE: &str = "RustMew.exe";
+const REMOTE: &str = "https://github.com/wAqua0/RustMew.git";
+const ACCESS: &str = "Проверьте сеть и доступ GitHub к RustMew.";
 const INVALID: &str = "Не удалось проверить сборку.";
-const SAVE: &str = "Нет доступа к папке DustMew.";
+const SAVE: &str = "Нет доступа к папке RustMew.";
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Deserialize)]
@@ -108,7 +108,7 @@ impl Snapshot {
         if !git.is_absolute() || !git.is_file() {
             return Err("Нужен Git для Windows.");
         }
-        let path = std::env::temp_dir().join(format!("DustMew-update-{}", scanner::unique()));
+        let path = std::env::temp_dir().join(format!("RustMew-update-{}", scanner::unique()));
         fs::create_dir(&path).map_err(|_| SAVE)?;
         let id = scanner::identity(&path, true).ok_or(SAVE)?;
         let source = Self { git, path, id };
@@ -149,8 +149,13 @@ impl Snapshot {
         serde_json::from_slice(&json).map_err(|_| INVALID)
     }
     fn download(&self, release: &Release) -> Result<Vec<u8>> {
-        version(&release.version)?;
-        let file = format!("HEAD:release/{}/{EXECUTABLE}", release.version);
+        // Existing snapshots through 1.4.0 predate the rename.
+        let name = if version(&release.version)? <= [1, 4, 0] {
+            EXECUTABLE.replace("RustMew", "DustMew")
+        } else {
+            EXECUTABLE.to_owned()
+        };
+        let file = format!("HEAD:release/{}/{name}", release.version);
         self.run(&["cat-file", "blob", &file])
     }
 }
@@ -172,7 +177,7 @@ fn replace(exe: &Path, bytes: &[u8], release: &Release) -> Result<PathBuf> {
         release.verify(&fs::read(&next).map_err(|_| SAVE)?)?;
         fs::rename(exe, &backup).map_err(|_| SAVE)?;
         if fs::rename(&next, exe).is_err() {
-            fs::rename(&backup, exe).map_err(|_| "Восстановите DustMew из файла .bak.")?;
+            fs::rename(&backup, exe).map_err(|_| "Восстановите RustMew из файла .bak.")?;
             return Err(SAVE);
         }
         Ok(backup)

@@ -1,6 +1,6 @@
 param([int]$Files=4000)
 $ErrorActionPreference='Stop'
-if ((Get-Location).Path -ne (Split-Path $PSScriptRoot)) {throw 'Run from the DustMew project root'}
+if ((Get-Location).Path -ne (Split-Path $PSScriptRoot)) {throw 'Run from the RustMew project root'}
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"
 using System;
@@ -78,8 +78,8 @@ Copy-Item "$env:SystemRoot\System32\where.exe" "$data\Portable\Atlas.exe"
 $config="$data\Local\Slate\settings.json"
 @{selected=@('system.temp','vscode.vsix');notify=$true;confirm=$true} | ConvertTo-Json | Set-Content $config -Encoding utf8NoBOM
 for($i=0;$i -lt $Files;$i++){Add-FixtureFile "Local\Temp\$i.tmp" 4096}
-$exe="$dir\DustMew.exe"
-Copy-Item 'dist\DustMew.exe' $exe
+$exe="$dir\RustMew.exe"
+Copy-Item 'dist\RustMew.exe' $exe
 function Start-SlateTest {
     if(@(Get-ChildItem -Force $dir).Count -ne 1){throw 'Not a single-file launch'}
     Start-Process -FilePath $exe -ArgumentList ('--fixture "'+$data+'"') -WorkingDirectory $dir -WindowStyle Hidden -PassThru
@@ -418,8 +418,8 @@ try{
     if(!$proc.WaitForExit(3500) -or $proc.ExitCode -ne 0){throw 'Direct tray exit failed'}
     Wait-EventLog '^exit$'
     $dir=(New-Item -ItemType Directory -Path "$root\Moved").FullName
-    Move-Item -LiteralPath $exe -Destination "$dir\DustMew.exe"
-    $exe="$dir\DustMew.exe"
+    Move-Item -LiteralPath $exe -Destination "$dir\RustMew.exe"
+    $exe="$dir\RustMew.exe"
     $prefs.selected=@($prefs.selected | Where-Object {$_ -like 'custom.*'})
     # Isolate the custom-folder confirmation test from automatic built-in caches.
     $prefs.hidden=@('chrome','edge','vscode','gradle')

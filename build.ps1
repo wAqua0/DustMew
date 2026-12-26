@@ -13,11 +13,11 @@ try {
     cargo +stable test --locked
     if ($LASTEXITCODE) { throw 'Tests failed' }
     $target = if ($Arm64) { 'aarch64-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
-    $name = if ($Arm64) { 'DustMew.arm64.exe' } else { 'DustMew.exe' }
+    $name = if ($Arm64) { 'RustMew.arm64.exe' } else { 'RustMew.exe' }
     cargo +stable build --release --locked --target $target
     if ($LASTEXITCODE) { throw 'Build failed' }
     New-Item -ItemType Directory -Force -Path dist | Out-Null
-    Copy-Item -LiteralPath "target\$target\release\dustmew.exe" -Destination "dist\$name" -Force
+    Copy-Item -LiteralPath "target\$target\release\rustmew.exe" -Destination "dist\$name" -Force
     $zip = [IO.Path]::ChangeExtension("dist\$name", '.zip')
     Compress-Archive -LiteralPath "dist\$name" -DestinationPath $zip -Force
     Get-Item -LiteralPath "dist\$name", $zip | Select-Object FullName, Length

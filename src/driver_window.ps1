@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $markup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="DustMew · Драйверы"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="RustMew · Драйверы"
  Width="706" Height="544" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
  Background="Transparent" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" Foreground="#F6F5FB"
  UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
@@ -73,7 +73,7 @@ $markup = @'
    <DockPanel Name="Main">
     <Grid Name="Heading" DockPanel.Dock="Top" Background="Transparent" Height="42">
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <TextBlock Text="DustMew" FontWeight="Bold" FontSize="24"/>
+      <TextBlock Text="RustMew" FontWeight="Bold" FontSize="24"/>
       <TextBlock Text="  /  Драйверы" Foreground="#BBB4FB" FontSize="24" FontWeight="SemiBold"/>
      </StackPanel>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

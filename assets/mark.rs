@@ -1,4 +1,4 @@
-// DustMew: two ears, a sleepy face and a four-point glint on a 32-unit grid.
+// RustMew: two ears, a sleepy face and a four-point glint on a 32-unit grid.
 fn pixel(x: f32, y: f32, state: u32, white: bool) -> Option<[u32; 3]> {
     let fur = if white { [255; 3] } else { [190, 185, 255] };
     let ink = if white { [24, 24, 26] } else { [36, 31, 59] };

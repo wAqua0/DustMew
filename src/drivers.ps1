@@ -1,4 +1,4 @@
-# Embedded in DustMew. The worker runs off the WPF dispatcher.
+# Embedded in RustMew. The worker runs off the WPF dispatcher.
 $driverEngine = {
     $ErrorActionPreference = 'Stop'
 
@@ -314,7 +314,7 @@ $driverEngine = {
     }
 
     function Read-SignedCatalog($url, $name, $publisher) {
-        $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'DustMew-' + [guid]::NewGuid().ToString('N'))
+        $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'RustMew-' + [guid]::NewGuid().ToString('N'))
         $cab = [IO.Path]::Combine($dir,'catalog.cab')
         $xml = [IO.Path]::Combine($dir,'catalog.xml')
         [void][IO.Directory]::CreateDirectory($dir)
@@ -773,7 +773,7 @@ $driverEngine = {
             # Finish network I/O before any driver can disconnect the adapter.
             foreach ($group in $selection | Group-Object { if ($_.Vendor -eq 'Dell') { $_.Path } else { $_.Hash } }) {
                 $item = $group.Group[0]
-                $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'DustMew-' + [guid]::NewGuid().ToString('N'))
+                $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'RustMew-' + [guid]::NewGuid().ToString('N'))
                 $path = [IO.Path]::Combine($dir,[IO.Path]::GetFileName($item.Path))
                 $package = @{ Targets=$group.Group; Path=$path; Dir=$dir; Lock=$null; Ready=$false }
                 $packages += $package

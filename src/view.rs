@@ -219,7 +219,7 @@ impl Ui {
     }
     fn main_view(&mut self, c: &mut Canvas) {
         c.logo();
-        c.text("DustMew", 57, 5, 124, 47, 23, 700, WHITE, 0);
+        c.text("RustMew", 57, 5, 124, 47, 23, 700, WHITE, 0);
         if self.busy.is_empty() {
             c.text(&self.notice, 171, 8, 90, 42, 12, 400, MUTED, DT_RIGHT);
         } else {
@@ -231,7 +231,7 @@ impl Ui {
             c.loader(181, 29, seconds);
             c.label(self.busy, 195, 8, 70, 42, 13, c.accent());
         }
-        self.hit(c, Bell, 266, 10, 35, 36, "Обновления DustMew");
+        self.hit(c, Bell, 266, 10, 35, 36, "Обновления RustMew");
         c.bell(
             283,
             28,
@@ -412,7 +412,7 @@ impl Ui {
         c.line(104, 198, 378, 198, 1., 0x38383c);
         c.line(104, 338, 378, 338, 1., 0x38383c);
         self.hit(c, Quit, 93, 340, 293, 32, "");
-        c.label("Выйти из DustMew", 104, 340, 260, 32, 16, SOFT);
+        c.label("Выйти из RustMew", 104, 340, 260, 32, 16, SOFT);
     }
 
     fn logs_view(&mut self, c: &mut Canvas) {
@@ -610,7 +610,7 @@ impl Ui {
         c.line(333, 83, 347, 97, 1.8, SOFT);
         c.line(347, 83, 333, 97, 1.8, SOFT);
         c.text(
-            concat!("DustMew ", env!("CARGO_PKG_VERSION")),
+            concat!("RustMew ", env!("CARGO_PKG_VERSION")),
             46,
             109,
             306,
@@ -636,7 +636,7 @@ impl Ui {
             );
         } else if let Some(release) = self.updates.available() {
             c.label(
-                &format!("DustMew {}", release.version),
+                &format!("RustMew {}", release.version),
                 46,
                 155,
                 308,
@@ -649,7 +649,7 @@ impl Ui {
             }
             if self.busy.is_empty() && self.driver.is_none() {
                 c.text(
-                    "После установки DustMew перезапустится.",
+                    "После установки RustMew перезапустится.",
                     46,
                     232,
                     308,
@@ -719,7 +719,7 @@ impl Ui {
             c.fill(65, 118, 270, 142, 16, BG);
             c.loader(200, 147, seconds);
             c.text(
-                "Обновление DustMew",
+                "Обновление RustMew",
                 82,
                 166,
                 236,
@@ -732,7 +732,7 @@ impl Ui {
             let label = match self.updates.step.load(Ordering::Relaxed) {
                 0 => "Загружаем сборку…",
                 1 => "Проверяем и устанавливаем…",
-                _ => "Перезапускаем DustMew…",
+                _ => "Перезапускаем RustMew…",
             };
             c.text(label, 77, 196, 246, 24, 14, 400, SOFT, DT_CENTER);
             c.fill(94, 231, 212, 4, 2, FIELD);
