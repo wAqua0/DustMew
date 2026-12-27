@@ -2,16 +2,23 @@
 $driverEngine = {
     $ErrorActionPreference = 'Stop'
 
-    function Get-Hardware {
-        $pc = Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model,PCSystemType,SystemSKUNumber
-        $board = Get-CimInstance Win32_BaseBoard -Property Product,Manufacturer | Select-Object -First 1
-        $cpu = Get-CimInstance Win32_Processor -Property Name,Architecture | Select-Object -First 1
-        $os = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,ProductType,OperatingSystemSKU
+    function Get-Hardware([string[]]$verifyKeys) {
+        $query = @{}
+        if ($verifyKeys) {
+            # Match the original device instances, not other devices with the same driver.
+            $clauses = foreach ($key in $verifyKeys) {
+                $escaped = $key.Replace('\','\\').Replace("'","\'")
+                "DeviceID='$escaped'"
+            }
+            $query.Filter = '(' + ($clauses -join ' OR ') + ')'
+            $query.OperationTimeoutSec = 5
+        }
         $signed = @{}
-        foreach ($d in Get-CimInstance Win32_PnPSignedDriver -Property DeviceID,DriverVersion,DriverDate,InfName) {
+        foreach ($d in Get-CimInstance Win32_PnPSignedDriver @query -Property DeviceID,DriverVersion,DriverDate,InfName) {
             if ($d.DeviceID) { $signed[$d.DeviceID] = $d }
         }
-        $devices = foreach ($p in Get-CimInstance Win32_PnPEntity -Filter 'Present=True' -Property Name,PNPClass,HardwareID,DeviceID,ConfigManagerErrorCode) {
+        $query.Filter = if ($verifyKeys) { "Present=True AND $($query.Filter)" } else { 'Present=True' }
+        $devices = foreach ($p in Get-CimInstance Win32_PnPEntity @query -Property Name,PNPClass,HardwareID,DeviceID,ConfigManagerErrorCode) {
             $d = $signed[$p.DeviceID]
             $missing = $p.ConfigManagerErrorCode -eq 28
             if (!$missing -and $p.DeviceID -match '^(SWD|ROOT|HTREE)\\') { continue }
@@ -29,6 +36,11 @@ $driverEngine = {
                 Date = $d.DriverDate
             }
         }
+        if ($verifyKeys) { return [pscustomobject]@{ Devices=@($devices) } }
+        $pc = Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model,PCSystemType,SystemSKUNumber
+        $board = Get-CimInstance Win32_BaseBoard -Property Product,Manufacturer | Select-Object -First 1
+        $cpu = Get-CimInstance Win32_Processor -Property Name,Architecture | Select-Object -First 1
+        $os = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,ProductType,OperatingSystemSKU
         [pscustomobject]@{
             Maker = $pc.Manufacturer
             Model = $pc.Model
@@ -711,6 +723,45 @@ $driverEngine = {
         }
     }
 
+    function Test-RegisteredDriver($device, $target) {
+        return $device.Code -eq 0 -and !$device.Missing -and ($device.Version -as [version]) -eq $target.Version
+    }
+
+    function Wait-DriverRegistration($targets, $exitCode) {
+        # Installer exit can precede PnP registration. Only retry the read, never the installer.
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $delays = @(0, 2000, 3000, 5000, 5000, 5000, 5000, 5000)
+        $keys = @($targets | ForEach-Object { $_.Device.Key })
+        for ($i=0; $i -lt $delays.Count; $i++) {
+            if ($i) {
+                Send-Status $queue $targets 'Ждём обновления данных Windows…' -Activity 'busy'
+                $delay = [Math]::Min([long]$delays[$i], 30000L - $timer.ElapsedMilliseconds)
+                if ($delay -gt 0) { Start-Sleep -Milliseconds $delay }
+            }
+            try {
+                $after = Get-Hardware -verifyKeys $keys
+            } catch {
+                foreach ($target in $targets) { Write-DriverEvent $target "Проверка $($i+1): $($_.Exception.Message)" }
+                if ($exitCode -in 3010,1641 -or $i -eq ($delays.Count - 1) -or $timer.ElapsedMilliseconds -ge 30000) { throw }
+                continue
+            }
+            $waiting = $false
+            foreach ($target in $targets) {
+                $found = @($after.Devices | Where-Object Key -eq $target.Device.Key)
+                if (!$found.Count) {
+                    $waiting = $true
+                    Write-DriverEvent $target "Проверка $($i+1): устройство временно недоступно"
+                } elseif ($found.Count -eq 1 -and $found[0].Ids -contains $target.Hardware -and
+                    $found[0].Code -in 0,28 -and !(Test-RegisteredDriver $found[0] $target)) {
+                    $waiting = $true
+                    Write-DriverEvent $target "Проверка $($i+1): PnP=$($found[0].Code) Version=$($found[0].Version)"
+                }
+            }
+            if (!$waiting -or $exitCode -in 3010,1641 -or $timer.ElapsedMilliseconds -ge 30000) { break }
+        }
+        return $after
+    }
+
     function Invoke-DriverPackage($package) {
         $targets = $package.Targets
         $stage = 'Совместимость'
@@ -754,7 +805,7 @@ $driverEngine = {
             if ($code -eq 3010) { $result.Restart = $true }
             $stage = 'Проверка результата'
             Send-Status $queue $targets $stage -Activity 'busy'
-            $after = Get-Hardware
+            $after = Wait-DriverRegistration $targets $code
         } catch {
             Set-DriverError $targets $stage $_
             return
@@ -768,7 +819,7 @@ $driverEngine = {
             $device = $device[0]
             Write-DriverEvent $target "PnP=$($device.Code) Version=$($device.Version) Missing=$($device.Missing)"
             if ($device.Code -eq 14) { $result.Restart = $true }
-            if ($device.Code -eq 0 -and !$device.Missing -and ($device.Version -as [version]) -eq $target.Version) {
+            if (Test-RegisteredDriver $device $target) {
                 Set-DriverResult $target Completed 'Установлено'
             } elseif ($device.Code -eq 14 -or ($code -in 3010,1641 -and $device.Code -in 0,28)) {
                 Set-DriverResult $target Pending 'Проверьте версию после перезагрузки.'

@@ -287,6 +287,7 @@ $lenovo.Build=26100
 # The worker sees only fixture devices and a fake installer. No network, elevation or restart.
 $driverEngine = [scriptblock]::Create($driverEngine.ToString() + [Environment]::NewLine + {
     function New-DriverLog { [IO.StringWriter]::new() }
+    function Start-Sleep($Milliseconds) {}
     function Get-Hardware {
         [pscustomobject]@{
             Maker='ASUS'; Model='Fixture F000TX'; Board='F000TX'; BoardMaker='ASUS'; Laptop=$true
@@ -380,17 +381,24 @@ Assert-Driver ($state.Labels['one'].Text -match 'не изменился' -and $
 
 # Simulate Wi-Fi disappearing on the first launch, as it can during a network update.
 $sim = @{ Exit=0; Launches=0; Downloads=0; Denied=0; Code=0; FailDownload=$false }
+function Start-Sleep($Milliseconds) { $sim.Waited += $Milliseconds }
 function New-DriverLog {
     $sim.Log = [IO.StringWriter]::new()
     return $sim.Log
 }
 function Get-Hardware {
     $snapshot = $pc.PSObject.Copy()
+    if ($sim.Launches) {
+        $sim.Reads++
+        if ($sim.Transient -and $sim.Reads -eq 1) { throw 'Temporary inventory error' }
+        if ($sim.Absent -and $sim.Reads -eq 1) { $snapshot.Devices=@(); return $snapshot }
+    }
     $snapshot.Devices = @(foreach ($entry in $pc.Devices) {
         $copy = $entry.PSObject.Copy()
-        if ($sim.Updated -contains $entry.Key) {
+        if ($sim.Updated -contains $entry.Key -and $sim.Reads -gt $sim.Delay) {
             $copy.Version = '1.0.0.10'
             $copy.Code = $sim.Code
+            if ($sim.WrongId) { $copy.Ids=@('PCI\OTHER') }
         }
         $copy
     })
@@ -411,12 +419,43 @@ function Start-DriverPackage($path) {
     return $sim.Exit
 }
 function Invoke-Simulation($targets) {
+    $sim.Reads=0
+    $sim.Waited=0
     $sim.Updated=@()
     $sim.Launches=0
     $sim.Downloads=0
     $q=[Collections.Concurrent.ConcurrentQueue[object]]::new()
     Install-DriverSelection $targets $q
 }
+$sim.Delay=2
+$run=Invoke-Simulation @($offers[1])
+Assert-Driver ($run.Completed -eq 1 -and !$run.Failed -and !$run.Restart -and $sim.Launches -eq 1 -and
+    $sim.Reads -eq 3 -and $sim.Waited -gt 0) 'Old version briefly visible after successful install'
+$sim.Delay=0
+foreach ($issue in 'Absent','Transient') {
+    $sim[$issue]=$true
+    $run=Invoke-Simulation @($offers[1])
+    Assert-Driver ($run.Completed -eq 1 -and $sim.Reads -eq 2 -and $sim.Launches -eq 1) "Did not recover from $issue"
+    $sim[$issue]=$false
+}
+$sim.Delay=99
+$run=Invoke-Simulation @($offers[1])
+Assert-Driver (!$run.Completed -and $run.Failed -eq 1 -and $run.Retry.Count -eq 1 -and !$run.Restart -and
+    $sim.Waited -ge 25000 -and $sim.Waited -le 30000 -and $sim.Launches -eq 1) 'Unbounded wait or false success'
+$sim.Exit=3010
+$run=Invoke-Simulation @($offers[1])
+Assert-Driver ($run.Pending -eq 1 -and $run.Restart -and !$run.Completed -and !$sim.Waited) 'Waited for a reboot-dependent driver'
+$sim.Exit=1603
+$run=Invoke-Simulation @($offers[1])
+Assert-Driver ($run.Failed -eq 1 -and !$sim.Reads -and !$sim.Waited -and !$run.Restart) 'Polled after a failed installer'
+$sim.Exit=0
+$sim.Delay=0
+$sim.WrongId=$true
+$run=Invoke-Simulation @($offers[1])
+Assert-Driver ($run.Failed -eq 1 -and !$run.Completed -and !$sim.Waited) 'Different hardware accepted'
+$sim.WrongId=$false
+$run=Invoke-Simulation @($offers[1])
+Assert-Driver ($run.Completed -eq 1 -and !$sim.Waited) 'Already confirmed driver delayed'
 & {
     $pc=$dell
     foreach ($code in 0,1,2,3,4,5,6,8,9999) {
