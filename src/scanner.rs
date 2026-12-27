@@ -209,6 +209,24 @@ pub struct Scan {
     pub complete: bool,
 }
 impl Scan {
+    pub fn smart_ids(&self, prefs: &Prefs) -> Option<BTreeSet<String>> {
+        if !self.complete || !matches!(prefs.smart_gb, 1 | 2 | 5 | 10) {
+            return None;
+        }
+        let ids = self
+            .rules
+            .iter()
+            .filter(|r| {
+                r.included(prefs)
+                    && (matches!(
+                        r.id.as_str(),
+                        "system.temp" | "system.shader" | "system.crash"
+                    ) || (prefs.smart_apps && r.automatic()))
+            })
+            .map(|r| r.id.clone())
+            .collect();
+        (self.selected(&ids).0 > u64::from(prefs.smart_gb) * 1024 * 1024 * 1024).then_some(ids)
+    }
     pub fn cleanup_ids(&self, prefs: &Prefs) -> BTreeSet<String> {
         self.rules
             .iter()

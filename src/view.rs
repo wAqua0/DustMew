@@ -458,8 +458,10 @@ impl Ui {
         }
         c.line(104, 198, 378, 198, 1., 0x38383c);
         c.line(104, 338, 378, 338, 1., 0x38383c);
-        self.hit(c, Quit, 93, 340, 293, 32, "");
-        c.label("Выйти из RustMew", 104, 340, 260, 32, 16, SOFT);
+        self.hit(c, OpenTools, 93, 340, 193, 32, "");
+        c.label("Инструменты  ›", 104, 340, 182, 32, 16, c.accent());
+        self.hit(c, Quit, 295, 340, 91, 32, "");
+        c.text("Выход", 300, 340, 77, 32, 15, 600, SOFT, DT_RIGHT);
         let open = self.page == Themes;
         if open {
             self.hits.clear();
@@ -957,6 +959,8 @@ impl Ui {
                 "Журналы приложений"
             }
             Apps => "Кэш приложений",
+            Tools => "Инструменты",
+            Smart => "Умная очистка",
             Add => "Добавить приложение",
             Installed => "Из установленных",
             Setup => "Настроить очистку",
@@ -977,6 +981,52 @@ impl Ui {
                 self.log_overlay(c);
             }
             Apps => self.apps_view(c),
+            Tools => {
+                self.button(c, OpenSmart, 20, 74, 360, "Умная очистка", false);
+            }
+            Smart => {
+                c.label("Очищать в фоне при превышении", 22, 72, 356, 32, 16, WHITE);
+                for (i, gb) in [0, 1, 2, 5, 10].into_iter().enumerate() {
+                    let label = if gb == 0 {
+                        "Выкл".into()
+                    } else {
+                        format!("{gb} ГБ")
+                    };
+                    self.button(
+                        c,
+                        Threshold(gb),
+                        20 + 72 * i as i32,
+                        112,
+                        72,
+                        &label,
+                        self.pref.smart_gb == gb,
+                    );
+                }
+                self.hit(c, SmartApps, 20, 162, 360, 36, "");
+                c.label("Включить кэш приложений", 24, 162, 307, 36, 16, WHITE);
+                c.square_toggle(352, 169, self.pref.smart_apps, self.phase(SmartApps));
+                c.line(22, 212, 378, 212, 1., FIELD);
+                for (i, line) in [
+                    "Файлы удаляются без подтверждения.",
+                    "Выберите временные файлы, отчёты и кэш",
+                    "шейдеров на главной панели. Исключённые",
+                    "приложения, свои папки и корзина",
+                    "остаются без изменений.",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    c.label(
+                        line,
+                        22,
+                        226 + 25 * i as i32,
+                        356,
+                        25,
+                        14,
+                        if i == 0 { c.accent() } else { SOFT },
+                    );
+                }
+            }
             Add => {
                 for (i, (ext, s)) in [
                     ("", "Из установленных"),

@@ -43,6 +43,56 @@ impl Drop for Test {
 }
 const NO: AtomicBool = AtomicBool::new(false);
 #[test]
+fn smart_cleanup_only_counts_enabled_categories_above_threshold() {
+    let t = Test::new();
+    let mut p = Prefs::default();
+    p.selected
+        .extend(["system.bin", "system.shader", "custom.one"].map(String::from));
+    let mut rules = rules(
+        &t.0,
+        &p,
+        &[App {
+            id: "chrome".into(),
+            ..Default::default()
+        }],
+    );
+    rules.push(Rule {
+        id: "custom.one".into(),
+        kind: "custom".into(),
+        ..Default::default()
+    });
+    let stats = rules
+        .iter()
+        .map(|_| Stat {
+            bytes: 1 << 30,
+            count: 1,
+            ..Default::default()
+        })
+        .collect();
+    let mut s = Scan {
+        rules,
+        stats,
+        manifests: vec![],
+        excluded: Default::default(),
+        complete: true,
+    };
+    assert!(s.smart_ids(&p).is_none());
+    p.smart_gb = 1;
+    assert!(s.smart_ids(&p).is_none());
+    p.smart_apps = true;
+    let ids = s.smart_ids(&p).unwrap();
+    assert!(ids.contains("system.shader") && ids.contains("chrome.web"));
+    assert!(ids
+        .iter()
+        .all(|x| x == "system.shader" || x.starts_with("chrome.")));
+    p.excluded_apps.insert("chrome".into());
+    assert!(s.smart_ids(&p).is_none());
+    p.selected.insert("system.crash".into());
+    assert_eq!(s.smart_ids(&p).unwrap().len(), 2);
+    s.complete = false;
+    assert!(s.smart_ids(&p).is_none());
+}
+#[test]
 fn excluded_apps_override_cached_selections_after_restart() {
     let t = Test::new();
     let mut prefs = Prefs::default();

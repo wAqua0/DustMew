@@ -9,6 +9,8 @@ use Page::*;
 pub enum Page {
     Main,
     Settings,
+    Tools,
+    Smart,
     Themes,
     Updates,
     Installing,
@@ -31,6 +33,10 @@ pub enum Action {
     Close,
     Back,
     OpenSettings,
+    OpenTools,
+    OpenSmart,
+    Threshold(u32),
+    SmartApps,
     OpenThemes,
     Bell,
     CheckUpdate,
@@ -303,6 +309,7 @@ impl Ui {
             return;
         }
         let stopped = self.cancel.load(Ordering::Relaxed);
+        let scheduled = self.auto_scan == background::AutoScan::Running;
         if matches!(msg, Reply::Scanned(..)) {
             unsafe {
                 KillTimer(self.h, 12);
@@ -337,6 +344,16 @@ impl Ui {
                 self.focus = None;
                 if self.page == Apps && unsafe { IsWindowVisible(self.h) != 0 } {
                     self.position()
+                }
+                if scheduled
+                    && self.pref.smart_gb != 0
+                    && self.driver.is_none()
+                    && unsafe { IsWindowVisible(self.h) == 0 }
+                    && !self.gaming()
+                {
+                    if let Some(ids) = self.scan.as_ref().unwrap().smart_ids(&self.pref) {
+                        self.clean_selected(ids);
+                    }
                 }
             }
             Reply::Scanned(_, _) => {
@@ -465,11 +482,15 @@ impl Ui {
         if !self.busy.is_empty() {
             return;
         }
-        let Some(scan) = self.scan.take() else { return };
+        let Some(scan) = &self.scan else { return };
         let mut selected = scan.cleanup_ids(&self.pref);
         if bin_only {
             selected.retain(|id| id == recycle::ID);
         }
+        self.clean_selected(selected);
+    }
+    fn clean_selected(&mut self, selected: BTreeSet<String>) {
+        let Some(scan) = self.scan.take() else { return };
         let disabled = self.pref.disabled_logs.clone();
         let progress = self.progress.clone();
         self.start("Очистка", move |p, stop| {
@@ -655,7 +676,8 @@ impl Ui {
                 self.hidden_before = false;
                 self.hide()
             }
-            Themes | LogPage | ResultPage => self.go(Settings),
+            Themes | LogPage | ResultPage | Tools => self.go(Settings),
+            Smart => self.go(Tools),
             LogFolders(_) => self.go(LogPage),
             LogFiles => self.go(LogFolders(logs::List::Review)),
             LogDelete(_) => self.go(LogFiles),
@@ -708,6 +730,21 @@ impl Ui {
                 self.cancel.store(true, Ordering::Relaxed);
             }
             OpenSettings => self.go(Settings),
+            OpenTools => self.go(Tools),
+            OpenSmart => self.go(Smart),
+            Threshold(_) | SmartApps => {
+                let old = (self.pref.smart_gb, self.pref.smart_apps);
+                if let Threshold(value) = act {
+                    self.pref.smart_gb = value;
+                } else {
+                    self.pref.smart_apps = !self.pref.smart_apps;
+                }
+                if self.pref.save_settings(&self.path).is_err() {
+                    (self.pref.smart_gb, self.pref.smart_apps) = old;
+                    self.warn("Не удалось сохранить настройки.");
+                }
+                self.redraw();
+            }
             OpenThemes => self.go(Themes),
             Bell => {
                 if self.updates.available().is_none() {
