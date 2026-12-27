@@ -43,6 +43,25 @@ impl Drop for Test {
 }
 const NO: AtomicBool = AtomicBool::new(false);
 #[test]
+fn excluded_apps_override_cached_selections_after_restart() {
+    let t = Test::new();
+    let mut prefs = Prefs::default();
+    prefs.excluded_apps.insert("chrome".into());
+    prefs.selected.insert("chrome.web".into());
+    prefs.save_settings(&t.0).unwrap();
+    let mut prefs = Prefs::load(&t.0);
+    let apps = ["chrome", "edge"].map(|id| App {
+        id: id.into(),
+        ..Default::default()
+    });
+    let rules = rules(&t.0, &prefs, &apps);
+    let included = |id: &str, p: &Prefs| rules.iter().any(|r| r.owner == id && r.included(p));
+    assert!(!included("chrome", &prefs));
+    assert!(included("edge", &prefs));
+    prefs.excluded_apps.clear();
+    assert!(included("chrome", &prefs));
+}
+#[test]
 fn scheduled_scan_reuses_only_unchanged_rules() {
     let t = Test::new();
     let p = &t.0;

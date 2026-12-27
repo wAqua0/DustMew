@@ -35,7 +35,11 @@ impl Rule {
         self.owner != "system" && self.kind != "custom" && self.custom.is_none()
     }
     pub fn included(&self, prefs: &Prefs) -> bool {
-        self.automatic() || prefs.selected.contains(&self.id)
+        if self.automatic() {
+            !prefs.excluded_apps.contains(&self.owner)
+        } else {
+            prefs.selected.contains(&self.id)
+        }
     }
     pub fn active(&self, p: &Paths) -> bool {
         if let Some(c) = &self.custom {

@@ -56,6 +56,7 @@ pub enum Action {
     Category(usize),
     ShowApps,
     Expand(usize),
+    ExcludeApp(usize),
     Plus,
     Switch(usize),
     Pick(&'static str),
@@ -778,6 +779,14 @@ impl Ui {
                 }
             }
             ShowApps => self.go(Apps),
+            ExcludeApp(i) => {
+                let id = self.apps[i].id.clone();
+                if !self.pref.excluded_apps.remove(&id) {
+                    self.pref.excluded_apps.insert(id);
+                }
+                self.save();
+                self.redraw();
+            }
             Expand(i) => {
                 self.finish_scene();
                 let before = self.before_change();
@@ -806,13 +815,22 @@ impl Ui {
                                     .count()
                             })
                             .unwrap_or_default() as i32;
-                        let need = (children * 30 + 29 - below).max(0);
+                        let automatic = self.scan.as_ref().is_some_and(|s| {
+                            s.rules
+                                .iter()
+                                .any(|r| r.owner == self.apps[i].id && r.automatic())
+                        });
+                        let need =
+                            (children * 30 + 29 + if automatic { 30 } else { 0 } - below).max(0);
                         let visible_before = self
                             .hits
                             .iter()
                             .take_while(|x| x.action != Expand(i))
                             .filter(|x| {
-                                matches!(x.action, Expand(_) | Category(4..) | Configure(_))
+                                matches!(
+                                    x.action,
+                                    Expand(_) | Category(4..) | Configure(_) | ExcludeApp(_)
+                                )
                             })
                             .count() as i32;
                         self.scroll += ((need + 36) / 37).min(visible_before);

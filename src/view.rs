@@ -203,6 +203,9 @@ impl Ui {
                 }
                 rows.push((Expand(i), 37));
                 if self.expanded.contains(&a.id) {
+                    if scan.rules.iter().any(|r| r.owner == a.id && r.automatic()) {
+                        rows.push((ExcludeApp(i), 30));
+                    }
                     for (j, _) in scan
                         .rules
                         .iter()
@@ -623,7 +626,9 @@ impl Ui {
                         17,
                         WHITE,
                     );
-                    let value = if n == 0 {
+                    let value = if self.pref.excluded_apps.contains(&a.id) && bytes == 0 {
+                        "Исключено".into()
+                    } else if n == 0 {
                         "Настроить очистку…".into()
                     } else if incomplete {
                         format!("{} *", size(bytes))
@@ -646,6 +651,12 @@ impl Ui {
                     c.line(372, y + 18 + d * 2, 377, y + 18 - d * 2, 1.5, SOFT);
                 }
                 Category(i) => self.row(c, i, y, false),
+                ExcludeApp(i) => {
+                    let excluded = self.pref.excluded_apps.contains(&self.apps[i].id);
+                    self.hit(c, act, 54, y, 328, hh, "");
+                    c.label("Исключить кэш из очистки", 60, y, 286, hh, 14, SOFT);
+                    c.square_toggle(354, y + 4, excluded, self.phase(act));
+                }
                 Configure(_) => {
                     self.hit(c, act, 54, y, 355, hh, "");
                     c.label("+ Настроить очистку…", 59, y, 328, hh, 14, SOFT)

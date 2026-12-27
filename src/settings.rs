@@ -100,6 +100,7 @@ pub struct Prefs {
     pub selected: BTreeSet<String>,
     pub pinned: Vec<App>,
     pub hidden: BTreeSet<String>,
+    pub excluded_apps: BTreeSet<String>,
     #[serde(skip)]
     pub custom: Vec<Custom>,
 }
@@ -121,6 +122,7 @@ impl Default for Prefs {
             selected: Default::default(),
             pinned: vec![],
             hidden: Default::default(),
+            excluded_apps: Default::default(),
             custom: vec![],
         }
     }
