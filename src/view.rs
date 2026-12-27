@@ -399,6 +399,8 @@ impl Ui {
                 Driver,
                 if self.path.fixture {
                     "Драйверы (режим теста)"
+                } else if self.driver_opening.is_some() {
+                    "Открываем драйверы…"
                 } else {
                     "Драйверы"
                 },
@@ -439,6 +441,13 @@ impl Ui {
             );
             if let Some(on) = toggle {
                 c.square_toggle(358, y + 5, on, self.phase(action));
+            } else if let (Driver, Some(start)) = (action, self.driver_opening) {
+                let seconds = if self.motion {
+                    start.elapsed().as_secs_f32()
+                } else {
+                    0.
+                };
+                c.loader(368, y + 16, seconds);
             } else if enabled {
                 c.line(366, y + 11, 371, y + 16, 1.7, c.accent());
                 c.line(371, y + 16, 366, y + 21, 1.7, c.accent());

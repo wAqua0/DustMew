@@ -263,6 +263,7 @@ impl Ui {
     }
 
     pub fn hide(&mut self) {
+        self.driver_opening = None;
         if !self.closing() {
             self.fade(false);
         }

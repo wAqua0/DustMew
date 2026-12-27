@@ -202,6 +202,7 @@ impl Ui {
                         && (self.scene.is_some()
                             || self.bell_started.is_some()
                             || self.transition.is_some()
+                            || self.page == Page::Settings && self.driver_opening.is_some()
                             || self.page == Page::Main
                                 && (self.show_header_progress() || self.busy == "Очистка")
                             || matches!(self.page, Page::Updates | Page::Installing)
@@ -361,6 +362,7 @@ impl Ui {
                 _ => (),
             },
             DONE => self.finish(),
+            DRIVER_READY if self.driver_opening.is_some() => self.hide(),
             OPEN => self.show(Page::Main),
             ICON => match l as u32 {
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK => self.show(Page::Main),
@@ -523,6 +525,7 @@ pub unsafe fn run() {
         path,
         pref,
         driver: Default::default(),
+        driver_opening: None,
         updates: Default::default(),
         logs: Default::default(),
         hangs: Default::default(),

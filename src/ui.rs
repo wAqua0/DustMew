@@ -91,6 +91,7 @@ pub enum Reply {
 pub const DONE: u32 = WM_APP + 2;
 pub const OPEN: u32 = WM_APP + 3;
 pub const ICON: u32 = WM_APP + 1;
+pub const DRIVER_READY: u32 = WM_APP + 4;
 #[derive(Default)]
 pub struct Draft {
     pub app: App,
@@ -129,6 +130,7 @@ pub struct Ui {
     pub path: Paths,
     pub pref: Prefs,
     pub driver: Option<std::thread::JoinHandle<bool>>,
+    pub driver_opening: Option<Instant>,
     pub updates: update::Updates,
     pub logs: logs::Monitor,
     pub hangs: hangs::Monitor,
@@ -475,6 +477,9 @@ impl Ui {
         })
     }
     pub fn go(&mut self, page: Page) {
+        if page != Settings {
+            self.driver_opening = None;
+        }
         self.finish_scene();
         let before = if self.page != page {
             self.before_change()
