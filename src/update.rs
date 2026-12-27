@@ -1,18 +1,14 @@
 use super::*;
-use std::os::windows::process::CommandExt;
 use std::process::Command;
-use windows_sys::Win32::{
-    Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE},
-    System::Threading::CREATE_NO_WINDOW,
-};
-use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+use windows_sys::Win32::Networking::WinHttp::*;
+use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 
 pub const BUILD: u32 = 8;
 #[cfg(target_arch = "aarch64")]
 const EXECUTABLE: &str = "RustMew.arm64.exe";
 #[cfg(target_arch = "x86_64")]
 const EXECUTABLE: &str = "RustMew.exe";
-const REMOTE: &str = "https://github.com/wAqua0/RustMew.git";
+const MAX_EXE: usize = 64 * 1024 * 1024;
 const ACCESS: &str = "Проверьте сеть и доступ GitHub к RustMew.";
 const INVALID: &str = "Не удалось проверить сборку.";
 const SAVE: &str = "Нет доступа к папке RustMew.";
@@ -62,7 +58,7 @@ impl Release {
     fn verify(&self, bytes: &[u8]) -> Result<()> {
         let mut hash = [0u8; 32];
         if !matches_architecture(bytes)
-            || bytes.len() > 64 * 1024 * 1024
+            || bytes.len() > MAX_EXE
             || unsafe {
                 BCryptHash(
                     BCRYPT_SHA256_ALG_HANDLE,
@@ -85,78 +81,112 @@ impl Release {
     }
 }
 
-// One private, shallow snapshot per check. Never check out or execute repository scripts.
-struct Snapshot {
-    git: PathBuf,
-    path: PathBuf,
-    id: scanner::Id,
+// Synchronous WinHTTP requests run on the updater worker, never on the UI thread.
+struct HttpHandle(*mut std::ffi::c_void);
+impl HttpHandle {
+    fn check(raw: *mut std::ffi::c_void) -> Result<Self> {
+        if raw.is_null() {
+            Err(ACCESS)
+        } else {
+            Ok(Self(raw))
+        }
+    }
 }
-impl Drop for Snapshot {
+impl Drop for HttpHandle {
     fn drop(&mut self) {
-        if scanner::identity(&self.path, true) == Some(self.id) {
-            let _ = fs::remove_dir_all(&self.path);
+        unsafe {
+            WinHttpCloseHandle(self.0);
         }
     }
 }
-impl Snapshot {
-    fn open() -> Result<Self> {
-        let root: String = RegKey::predef(HKEY_LOCAL_MACHINE)
-            .open_subkey(r"SOFTWARE\GitForWindows")
-            .and_then(|k| k.get_value("InstallPath"))
-            .map_err(|_| "Нужен Git для Windows.")?;
-        let git = PathBuf::from(root).join(r"cmd\git.exe");
-        if !git.is_absolute() || !git.is_file() {
-            return Err("Нужен Git для Windows.");
-        }
-        let path = std::env::temp_dir().join(format!("RustMew-update-{}", scanner::unique()));
-        fs::create_dir(&path).map_err(|_| SAVE)?;
-        let id = scanner::identity(&path, true).ok_or(SAVE)?;
-        let source = Self { git, path, id };
-        source.run(&[
-            "clone",
-            "--quiet",
-            "--bare",
-            "--depth=1",
-            "--filter=blob:none",
-            "--single-branch",
-            "--branch",
-            "main",
-            "--no-tags",
-            "--template=",
-            REMOTE,
-            ".",
-        ])?;
-        Ok(source)
-    }
-    fn run(&self, args: &[&str]) -> Result<Vec<u8>> {
-        let output = Command::new(&self.git)
-            .args(args)
-            .current_dir(&self.path)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GCM_INTERACTIVE", "never")
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|_| ACCESS)?;
-        if !output.status.success() {
+
+fn fetch(path: &str, limit: usize) -> Result<Vec<u8>> {
+    let path = wide(format!("/wAqua0/RustMew/main/{path}"));
+    unsafe {
+        let session = HttpHandle::check(WinHttpOpen(
+            wide("RustMew").as_ptr(),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            null(),
+            null(),
+            0,
+        ))?;
+        if WinHttpSetTimeouts(session.0, 10000, 10000, 15000, 30000) == 0 {
             return Err(ACCESS);
         }
-        Ok(output.stdout)
+        let connection = HttpHandle::check(WinHttpConnect(
+            session.0,
+            wide("raw.githubusercontent.com").as_ptr(),
+            INTERNET_DEFAULT_HTTPS_PORT,
+            0,
+        ))?;
+        let request = HttpHandle::check(WinHttpOpenRequest(
+            connection.0,
+            wide("GET").as_ptr(),
+            path.as_ptr(),
+            null(),
+            null(),
+            null(),
+            WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH,
+        ))?;
+        let redirects = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        let mut status = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        if WinHttpSetOption(
+            request.0,
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            (&raw const redirects).cast(),
+            size,
+        ) == 0
+            || WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0) == 0
+            || WinHttpReceiveResponse(request.0, null_mut()) == 0
+            || WinHttpQueryHeaders(
+                request.0,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                null(),
+                (&raw mut status).cast(),
+                &mut size,
+                null_mut(),
+            ) == 0
+            || status != 200
+        {
+            return Err(ACCESS);
+        }
+        let mut bytes = Vec::new();
+        let mut chunk = [0u8; 16384];
+        loop {
+            let mut n = 0;
+            if WinHttpReadData(
+                request.0,
+                chunk.as_mut_ptr().cast(),
+                chunk.len() as u32,
+                &mut n,
+            ) == 0
+            {
+                return Err(ACCESS);
+            }
+            if n == 0 {
+                return Ok(bytes);
+            }
+            if bytes.len() + n as usize > limit {
+                return Err(INVALID);
+            }
+            bytes.extend_from_slice(&chunk[..n as usize]);
+        }
     }
-    fn release(&self) -> Result<Release> {
-        let json = self.run(&["cat-file", "blob", "HEAD:update.json"])?;
-        serde_json::from_slice(&json).map_err(|_| INVALID)
-    }
-    fn download(&self, release: &Release) -> Result<Vec<u8>> {
-        // Existing snapshots through 1.4.0 predate the rename.
-        let name = if version(&release.version)? <= [1, 4, 0] {
-            EXECUTABLE.replace("RustMew", "DustMew")
-        } else {
-            EXECUTABLE.to_owned()
-        };
-        let file = format!("HEAD:release/{}/{name}", release.version);
-        self.run(&["cat-file", "blob", &file])
+}
+
+fn latest() -> Result<Release> {
+    serde_json::from_slice(&fetch("update.json", 64 * 1024)?).map_err(|_| INVALID)
+}
+
+impl Release {
+    fn download(&self) -> Result<Vec<u8>> {
+        // Build the path from numbers and a compiled-in filename. The offer pins the SHA-256.
+        let [major, minor, patch] = version(&self.version)?;
+        fetch(
+            &format!("release/{major}.{minor}.{patch}/{EXECUTABLE}"),
+            MAX_EXE,
+        )
     }
 }
 
@@ -189,14 +219,14 @@ fn replace(exe: &Path, bytes: &[u8], release: &Release) -> Result<PathBuf> {
 }
 
 enum Outcome {
-    Checked(Option<(Release, Snapshot)>),
+    Checked(Option<Release>),
     Installed(PathBuf, PathBuf),
 }
 
 #[derive(Default)]
 pub struct Updates {
     job: Option<std::thread::JoinHandle<Result<Outcome>>>,
-    offer: Option<(Release, Snapshot)>,
+    offer: Option<Release>,
     last_check: Option<Instant>,
     pub error: Option<&'static str>,
     pub since: Option<Instant>,
@@ -205,7 +235,7 @@ pub struct Updates {
 }
 impl Updates {
     pub fn available(&self) -> Option<&Release> {
-        self.offer.as_ref().map(|p| &p.0)
+        self.offer.as_ref()
     }
     pub fn busy(&self) -> bool {
         self.job.is_some()
@@ -260,11 +290,8 @@ impl ui::Ui {
             if fixture {
                 return Ok(Outcome::Checked(None));
             }
-            let source = Snapshot::open()?;
-            let release = source.release()?;
-            Ok(Outcome::Checked(
-                release.newer()?.then_some((release, source)),
-            ))
+            let release = latest()?;
+            Ok(Outcome::Checked(release.newer()?.then_some(release)))
         }));
         unsafe {
             SetTimer(self.h, 10, 80, None);
@@ -284,12 +311,12 @@ impl ui::Ui {
             return;
         }
         self.go(ui::Page::Installing);
-        let (release, source) = self.updates.offer.take().unwrap();
+        let release = self.updates.offer.take().unwrap();
         self.updates.since = Some(Instant::now());
         let step = self.updates.step.clone();
         step.store(0, Ordering::Relaxed);
         self.updates.job = Some(std::thread::spawn(move || {
-            let bytes = source.download(&release)?;
+            let bytes = release.download()?;
             step.store(1, Ordering::Relaxed);
             let exe = std::env::current_exe().map_err(|_| SAVE)?;
             let backup = replace(&exe, &bytes, &release)?;
@@ -360,17 +387,12 @@ mod regression {
         let home = std::env::temp_dir().join(format!("notice-{}", scanner::unique()));
         let paths = Paths::fixture(home.clone());
         fs::create_dir_all(&paths.dir).unwrap();
-        let snapshot = Snapshot {
-            git: PathBuf::new(),
-            id: scanner::identity(&home, true).unwrap(),
-            path: home,
-        };
         let mut updates = Updates::default();
         let mut prefs = Prefs::default();
         assert!(!updates.unread(&prefs));
         let mut release = sample();
         release.build += 1;
-        updates.offer = Some((release, snapshot));
+        updates.offer = Some(release);
         assert!(updates.unread(&prefs));
         updates.job = Some(std::thread::spawn(|| Ok(Outcome::Checked(None))));
         assert!(!updates.mark_read(&mut prefs));
@@ -381,11 +403,12 @@ mod regression {
         prefs.save_settings(&paths).unwrap();
         let loaded = Prefs::load(&paths);
         assert!(!updates.unread(&loaded));
-        updates.offer.as_mut().unwrap().0.build += 1;
+        updates.offer.as_mut().unwrap().build += 1;
         assert!(updates.unread(&loaded));
-        updates.offer.as_mut().unwrap().0.version = "10.0.0".into();
-        updates.offer.as_mut().unwrap().0.build -= 1;
+        updates.offer.as_mut().unwrap().version = "10.0.0".into();
+        updates.offer.as_mut().unwrap().build -= 1;
         assert!(updates.unread(&loaded));
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
@@ -429,11 +452,10 @@ mod regression {
         assert_eq!(fs::read(&exe).unwrap(), b"old");
     }
     #[test]
-    #[ignore = "read the current private release and validate its hash without installing"]
-    fn check_private_release() {
-        let source = Snapshot::open().unwrap();
-        let r = source.release().unwrap();
-        r.verify(&source.download(&r).unwrap()).unwrap();
+    #[ignore = "download and verify the public release without installing"]
+    fn check_public_release() {
+        let r = latest().unwrap();
+        r.verify(&r.download().unwrap()).unwrap();
         println!("{} build {}", r.version, r.build);
     }
 }
