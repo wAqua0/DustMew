@@ -234,7 +234,7 @@ function Set-DriverProgress($eventItem) {
     }
 }
 
-function Add-DeviceRow($device, $offer) {
+function Add-DeviceRow($device, $offer, $instances=1, $changed=$false) {
     $row = [Windows.Controls.Border]::new()
     $row.CornerRadius = 9
     $row.Background = '#242429'
@@ -258,14 +258,13 @@ function Add-DeviceRow($device, $offer) {
     $status.MaxWidth = 205
     $status.TextWrapping = 'Wrap'
     $status.Margin = '10,0,0,0'
-    $status.Text = if ($offer) { 'Обновление' } else { 'Нет предложения' }
-    if ($state.Report.Support) {
-        $status.Text = ''
-        $previous = $state.PreviousDrivers[$device.Key]
-        if ($previous -and !$device.Missing -and $device.Code -eq 0 -and $device.Version -and
-            ($previous.Missing -or $previous.Version -ne $device.Version)) { $status.Text = 'Версия изменилась' }
-    }
     if ($device.Missing) { $status.Text = 'Нет драйвера'; $status.Foreground = '#F9C68E' }
+    elseif ($offer) { $status.Text = 'Обновление' }
+    elseif ($changed) { $status.Text = 'Версия изменилась' }
+    elseif ($device.Code) { $status.Text = "Код Windows: $($device.Code)" }
+    elseif ($instances -gt 1) {
+        $status.Text = if ($device.Class -eq 'Processor') { "Логических процессоров: $instances" } else { "Устройств: $instances" }
+    }
     $activity = [Windows.Controls.StackPanel]::new()
     $activity.VerticalAlignment = 'Center'
     $status.HorizontalAlignment = 'Right'
@@ -281,19 +280,20 @@ function Add-DeviceRow($device, $offer) {
     $title.FontWeight = 'SemiBold'
     $title.FontSize = 14
     $title.TextWrapping = 'Wrap'
-    $title.Text = $device.Name
+    $title.Text = $device.Name.Trim()
     $detail = [Windows.Controls.TextBlock]::new()
     $detail.Foreground = '#BAB9C9'
     $detail.Margin = '0,3,0,0'
-    $version = if ($device.Missing) { 'Отсутствует' } elseif ($device.Version) { $device.Version } else { 'Версия неизвестна' }
+    $version = if ($device.Missing) { 'Отсутствует' } else { $device.Version }
     $detail.Text = $version
     if ($offer) {
+        if (!$version) { $version = 'Версия неизвестна' }
         $detail.Text = "$version   →   $($offer.Version)     ·     $($offer.Vendor)"
         if ($offer.Wizard) { $detail.Text += ' (мастер установки)' }
         $state.Labels[$device.Key] = $status
     } elseif ($device.Missing) { $detail.Text = 'Нет подтверждённого пакета для установки' }
     [void]$info.Children.Add($title)
-    [void]$info.Children.Add($detail)
+    if ($detail.Text) { [void]$info.Children.Add($detail) }
     [void]$panel.Children.Add($info)
     [void]$ui.Rows.Children.Add($row)
 }
@@ -319,9 +319,23 @@ function Show-Report {
         $byDevice[$offer.Device.Key] = $offer
         Add-DeviceRow $offer.Device $offer
     }
+    # Group only display rows. Offers and manual version checks use the original device keys.
+    $groups = @{}
+    $rows = [Collections.Generic.List[object]]::new()
     foreach ($device in $pc.Devices | Sort-Object @{Expression='Missing';Descending=$true}, Name) {
-        if (!$byDevice[$device.Key] -and ($device.Missing -or $state.Inventory)) { Add-DeviceRow $device $null }
+        if ($byDevice[$device.Key] -or (!$device.Missing -and !$state.Inventory)) { continue }
+        $previous = if ($r.Support) { $state.PreviousDrivers[$device.Key] }
+        $changed = $previous -and !$device.Missing -and $device.Code -eq 0 -and $device.Version -and
+            ($previous.Missing -or $previous.Version -ne $device.Version)
+        $row = [pscustomobject]@{ Device=$device; Instances=1; Changed=$changed }
+        if (!$device.Missing -and $device.Code -eq 0 -and !$changed) {
+            $key = ($device.Name.Trim(), $device.Class, $device.Version, @($device.Ids)[0]) -join [char]0
+            if ($groups.ContainsKey($key)) { $groups[$key].Instances++; continue }
+            $groups[$key] = $row
+        }
+        $rows.Add($row)
     }
+    foreach ($row in $rows) { Add-DeviceRow $row.Device $null $row.Instances $row.Changed }
     $ui.Inventory.Content = if ($state.Inventory) { 'Только обновления' } else { 'Все устройства' }
     $ui.Status.Text = if ($r.Support) {
         'Сверьте модель и версию Windows на сайте производителя. После установки нажмите «Проверить снова», чтобы увидеть изменения.'

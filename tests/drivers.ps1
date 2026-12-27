@@ -15,6 +15,26 @@ function Finish-Work {
 
 . $driverEngine
 & {
+    $devices = @(1..16 | ForEach-Object {
+        [pscustomobject]@{Name='Ryzen   ';Key="cpu$_";Class='Processor';Ids=@('CPU');Version='1.0';Code=0}
+    })
+    $devices += @(
+        [pscustomobject]@{Name='Ryzen';Key='other';Class='Processor';Ids=@('CPU');Version='2.0';Code=0}
+        [pscustomobject]@{Name='Ryzen';Key='error';Class='Processor';Ids=@('CPU');Version='1.0';Code=10}
+        [pscustomobject]@{Name='ACP HDA Node';Key='node';Code=0}
+    )
+    $state.Inventory=$true
+    $state.Report=[pscustomobject]@{Pc=@{Devices=$devices};Updates=@();Note='Fixture'}
+    Show-Report
+    $rows=$ui.Rows.Children
+    Assert-Driver ($rows.Count -eq 4 -and $devices.Count -eq 19) 'Only identical healthy devices should share a row'
+    $statuses=@($rows | ForEach-Object { $_.Child.Children[0].Children[0].Text })
+    Assert-Driver ($statuses -contains 'Логических процессоров: 16' -and $statuses -notcontains 'Нет предложения') 'Unclear inventory labels'
+    Assert-Driver ($rows[0].Child.Children[1].Children.Count -eq 1) 'Unknown version placeholder shown'
+    $state.Inventory=$false
+    $state.Report=$null
+}
+& {
     $pc=[pscustomobject]@{Maker='Acer'; Model='Aspire A515-57'; Board='Test'; Laptop=$true; X64=$true; Build=26100
         Devices=@([pscustomobject]@{Name='Network';Key='net';Version='2.0';Code=0;Missing=$false})}
     function Get-Hardware { $pc }
