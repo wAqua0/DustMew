@@ -39,7 +39,7 @@ pub fn popup(h: HWND, items: Vec<(usize, String, bool)>) -> usize {
                     MF_GRAYED
                 },
                 id,
-                wide(s).as_ptr(),
+                wide(language::display(&s).as_ref()).as_ptr(),
             );
         }
         let mut pt = POINT::default();
@@ -60,6 +60,7 @@ pub fn popup(h: HWND, items: Vec<(usize, String, bool)>) -> usize {
     }
 }
 fn copy(buf: &mut [u16], s: &str) {
+    let s = language::display(s);
     let n = buf.len() - 1;
     for (slot, ch) in buf[..n].iter_mut().zip(s.encode_utf16()) {
         *slot = ch
@@ -169,7 +170,7 @@ impl Ui {
         unsafe {
             MessageBoxW(
                 self.h,
-                wide(text).as_ptr(),
+                wide(language::display(text).as_ref()).as_ptr(),
                 wide("RustMew").as_ptr(),
                 MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
             ) == IDYES
@@ -184,7 +185,7 @@ impl Ui {
             if self.busy == "Очистка"
                 && MessageBoxW(
                     self.h,
-                    wide("Остановить очистку и выйти?").as_ptr(),
+                    wide(language::display("Остановить очистку и выйти?").as_ref()).as_ptr(),
                     wide("RustMew").as_ptr(),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
                 ) != IDYES

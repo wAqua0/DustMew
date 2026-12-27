@@ -114,6 +114,20 @@ impl Canvas {
         c: u32,
         align: u32,
     ) {
+        self.literal(&language::display(s), x, y, w, h, sz, weight, c, align);
+    }
+    fn literal(
+        &mut self,
+        s: &str,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        sz: i32,
+        weight: i32,
+        c: u32,
+        align: u32,
+    ) {
         unsafe {
             let f = *self
                 .fonts
@@ -160,6 +174,9 @@ impl Canvas {
     }
     pub fn label(&mut self, s: &str, x: i32, y: i32, w: i32, h: i32, sz: i32, col: u32) {
         self.text(s, x, y, w, h, sz, 600, col, 0)
+    }
+    pub fn name(&mut self, s: &str, x: i32, y: i32, w: i32, h: i32, sz: i32, col: u32) {
+        self.literal(s, x, y, w, h, sz, 600, col, 0)
     }
     pub fn line(&self, x: i32, y: i32, xx: i32, yy: i32, th: f32, c: u32) {
         self.stroke([x, y, xx, yy].map(|v| self.p(v) as f32), th, c)

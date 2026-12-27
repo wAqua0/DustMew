@@ -28,7 +28,9 @@ fn launch(action: &str, white: bool, panel: Option<usize>) -> io::Result<bool> {
         .spawn()?;
     let written = writeln!(
         child.stdin.take().unwrap(),
-        "$whiteTheme = ${white}\n{ENGINE}\n{WINDOW}\n{action}"
+        "$whiteTheme = ${white}\n{}\n{}\n{action}",
+        language::display(ENGINE),
+        language::display(WINDOW)
     );
     if let (Some(h), Some(output)) = (panel, child.stdout.take()) {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
@@ -53,9 +55,11 @@ impl ui::Ui {
             return;
         }
         let white = self.pref.white_theme;
+        let english = self.pref.english;
         let panel = self.h as usize;
         self.driver_opening = Some(Instant::now());
         self.driver = Some(std::thread::spawn(move || {
+            language::set(english);
             launch(
                 "$win.Add_ContentRendered({ [Console]::Out.WriteLine('driver-ready') }); [void]$win.ShowDialog()",
                 white,
@@ -82,6 +86,14 @@ impl ui::Ui {
             self.redraw();
         }
     }
+}
+
+#[test]
+fn english_driver_window() {
+    language::set(true);
+    assert!(language::display(ENGINE).contains(r"только драйвер\w*"));
+    assert!(launch("if ($ui.Refresh.Content -ne 'Check again' -or $ui.Install.Content -ne 'Install selected') { exit 1 }", false, None).unwrap());
+    language::set(false);
 }
 
 #[test]

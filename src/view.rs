@@ -119,15 +119,16 @@ impl Ui {
             (50, 30, 15)
         };
         if bin {
+            let shift = if self.pref.english { 19 } else { 0 };
             let enabled = selected && stat.count > 0 && self.busy.is_empty();
             let hot = enabled && (self.hover == Some(EmptyBin) || self.focus == Some(EmptyBin));
             if enabled {
-                self.hit(c, EmptyBin, 131, y + 1, 88, 29, "");
+                self.hit(c, EmptyBin, 131 + shift, y + 1, 88 - shift, 29, "");
             }
             c.fill(
-                133,
+                133 + shift,
                 y + 3,
-                84,
+                84 - shift,
                 25,
                 8,
                 if hot {
@@ -140,9 +141,9 @@ impl Ui {
             );
             c.text(
                 "Очистить",
-                133,
+                133 + shift,
                 y,
-                84,
+                84 - shift,
                 h,
                 14,
                 600,
@@ -164,7 +165,11 @@ impl Ui {
             if system { 56 } else { 90 },
             y,
             if bin {
-                74
+                if self.pref.english {
+                    94
+                } else {
+                    74
+                }
             } else if system {
                 164
             } else {
@@ -485,8 +490,8 @@ impl Ui {
         }
         let hot = open || self.hover == Some(OpenThemes) || self.focus == Some(OpenThemes);
         c.fill(247, 15, 96, 30, 9, if hot { 0x414145 } else { FIELD });
-        c.fill(258, 24, 12, 12, 6, c.accent());
-        c.label("Тема", 278, 13, 40, 34, 15, WHITE);
+        c.fill(254, 24, 12, 12, 6, c.accent());
+        c.label("Тема", 270, 13, 52, 34, 14, WHITE);
         let dy = if open { -2 } else { 2 };
         c.line(321, 30 - dy, 326, 30 + dy, 1.6, SOFT);
         c.line(326, 30 + dy, 331, 30 - dy, 1.6, SOFT);
@@ -619,7 +624,7 @@ impl Ui {
                     }
                     self.hit(c, act, 15, y, 368, hh, "");
                     self.ico(c, &a, 21, y + 4, 29);
-                    c.label(
+                    c.name(
                         &a.name,
                         63,
                         y,
@@ -991,11 +996,31 @@ impl Ui {
                 c.label(
                     "Поиск в выбранной папке без удаления.",
                     22,
-                    264,
+                    214,
                     356,
                     32,
                     14,
                     SOFT,
+                );
+                c.line(22, 260, 378, 260, 1., FIELD);
+                c.label("Язык", 22, 266, 356, 32, 16, WHITE);
+                self.button(
+                    c,
+                    Language(false),
+                    20,
+                    305,
+                    176,
+                    "Русский",
+                    !self.pref.english,
+                );
+                self.button(
+                    c,
+                    Language(true),
+                    204,
+                    305,
+                    176,
+                    "English",
+                    self.pref.english,
                 );
             }
             Smart => {
@@ -1081,7 +1106,7 @@ impl Ui {
                     let a = self.all[i].clone();
                     self.hit(c, Choose(i), 16, y, 365, 41, "");
                     self.ico(c, &a, 24, y + 7, 27);
-                    c.label(&a.name, 62, y, 166, 41, 15, WHITE);
+                    c.name(&a.name, 62, y, 166, 41, 15, WHITE);
                     c.text(
                         if self.apps.iter().any(|b| b.id == a.id) {
                             "Категории"

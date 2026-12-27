@@ -26,7 +26,7 @@ impl Ui {
         t.uFlags = TTF_SUBCLASS;
         GetClientRect(self.h, &mut t.rect);
         SendMessageW(self.tooltip, TTM_DELTOOLW, 0, &t as *const _ as _);
-        self.text = wide(txt);
+        self.text = wide(language::display(txt).as_ref());
         t.lpszText = self.text.as_mut_ptr();
         if !txt.is_empty() {
             SendMessageW(self.tooltip, TTM_ADDTOOLW, 0, &t as *const _ as _);
@@ -517,6 +517,7 @@ pub unsafe fn run() {
     } else {
         Prefs::load(&path)
     };
+    language::set(pref.english);
     let (tx, rx) = std::sync::mpsc::channel();
     let mut ui = Ui {
         worker: ui::worker(),

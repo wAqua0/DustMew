@@ -35,6 +35,7 @@ pub enum Action {
     Back,
     OpenSettings,
     OpenTools,
+    Language(bool),
     OpenSmart,
     Threshold(u32),
     SmartApps,
@@ -229,7 +230,7 @@ impl Ui {
         unsafe {
             MessageBoxW(
                 self.h,
-                wide(t).as_ptr(),
+                wide(language::display(t).as_ref()).as_ptr(),
                 wide("RustMew").as_ptr(),
                 MB_OK | MB_ICONWARNING,
             );
@@ -554,7 +555,12 @@ impl Ui {
                 SendMessageW(edit, EM_SETLIMITTEXT, if idx == 2 { 0 } else { 120 }, 0);
                 SetWindowTextW(edit, wide(value).as_ptr());
                 if idx != 2 {
-                    SendMessageW(edit, EM_SETCUEBANNER, 1, wide(placeholder).as_ptr() as _);
+                    SendMessageW(
+                        edit,
+                        EM_SETCUEBANNER,
+                        1,
+                        wide(language::display(placeholder).as_ref()).as_ptr() as _,
+                    );
                 }
                 SetWindowPos(
                     edit,
@@ -745,6 +751,12 @@ impl Ui {
             }
             OpenSettings => self.go(Settings),
             OpenTools => self.go(Tools),
+            Language(english) => {
+                self.pref.english = english;
+                language::set(english);
+                self.save();
+                self.redraw();
+            }
             OpenSmart => self.go(Smart),
             FindLarge | FindDuplicates => self.find_files(act == FindDuplicates),
             FilePage(_) | Reveal(_) => self.file_action(act),

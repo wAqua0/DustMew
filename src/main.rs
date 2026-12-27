@@ -38,6 +38,7 @@ mod finder;
 mod hangs;
 #[path = "../tests/inspection.rs"]
 mod inspection;
+mod language;
 mod log_view;
 mod logs;
 mod motion;

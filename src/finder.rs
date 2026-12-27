@@ -230,7 +230,7 @@ impl Ui {
             };
             let y = 97 + (i - start) as i32 * 54;
             self.hit(c, Reveal(i), 16, y, 368, 52, "");
-            c.label(&title, 23, y, 248, 26, 15, WHITE);
+            c.name(&title, 23, y, 248, 26, 15, WHITE);
             c.text(&size(bytes), 273, y, 104, 26, 14, 600, c.accent(), DT_RIGHT);
             c.label(
                 &path.parent().unwrap().to_string_lossy(),

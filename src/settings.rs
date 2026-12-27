@@ -86,6 +86,7 @@ impl Paths {
 #[serde(default)]
 pub struct Prefs {
     pub white_theme: bool,
+    pub english: bool,
     pub notify: bool,
     pub read_update: Option<(String, u32)>,
     pub watch_hangs: bool,
@@ -110,6 +111,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             white_theme: false,
+            english: false,
             notify: true,
             read_update: None,
             watch_hangs: false,

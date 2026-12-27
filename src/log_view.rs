@@ -94,7 +94,7 @@ impl Ui {
                     self.hit(c, row, 21, y, 357, 41, "");
                     c.trash(352, y + 12, 0xffa5aa, self.hover == Some(row));
                 }
-                c.label(&name, 30, y, 219, 41, 15, WHITE);
+                c.name(&name, 30, y, 219, 41, 15, WHITE);
                 c.text(
                     &bytes,
                     251,
