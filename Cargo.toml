@@ -1,7 +1,7 @@
 [package]
 autotests = false
 name = "rustmew"
-version = "1.5.0"
+version = "1.6.0"
 description = "A little cat that helps you free up space on your Windows PC."
 edition = "2021"
 

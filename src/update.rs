@@ -3,7 +3,7 @@ use std::process::Command;
 use windows_sys::Win32::Networking::WinHttp::*;
 use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 
-pub const BUILD: u32 = 8;
+pub const BUILD: u32 = 9;
 #[cfg(target_arch = "aarch64")]
 const EXECUTABLE: &str = "RustMew.arm64.exe";
 #[cfg(target_arch = "x86_64")]

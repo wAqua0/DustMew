@@ -197,7 +197,7 @@ function Exit-Tray{
     Open-Panel
     Invoke-Click 325 29
     Start-Sleep -Milliseconds 180
-    Invoke-Click 115 356
+    Invoke-Click 345 356
     if(!$proc.WaitForExit(3500)){throw 'Failed tray exit'}
     if($proc.ExitCode -ne 0){throw "Exit code $($proc.ExitCode)"}
 }

@@ -11,12 +11,12 @@
 
 <p align="center">
   <strong>Windows x64</strong> &nbsp;
-  <a href="https://github.com/wAqua0/RustMew/releases/download/v1.5.0/RustMew.exe">RustMew.exe</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/RustMew/releases/download/v1.5.0/RustMew.zip">RustMew.zip</a><br>
+  <a href="https://github.com/wAqua0/RustMew/releases/download/v1.6.0/RustMew.exe">RustMew.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/RustMew/releases/download/v1.6.0/RustMew.zip">RustMew.zip</a><br>
   <strong>Windows ARM64</strong> &nbsp;
-  <a href="https://github.com/wAqua0/RustMew/releases/download/v1.5.0/RustMew.arm64.exe">RustMew.arm64.exe</a>
-  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/RustMew/releases/download/v1.5.0/RustMew.arm64.zip">RustMew.arm64.zip</a>
-  <br><sub>RustMew 1.5.0 · Без установки</sub>
+  <a href="https://github.com/wAqua0/RustMew/releases/download/v1.6.0/RustMew.arm64.exe">RustMew.arm64.exe</a>
+  &nbsp; · &nbsp; <a href="https://github.com/wAqua0/RustMew/releases/download/v1.6.0/RustMew.arm64.zip">RustMew.arm64.zip</a>
+  <br><sub>RustMew 1.6.0 · Без установки</sub>
 </p>
 
 <p align="center">
@@ -35,7 +35,13 @@
 
 > **Файлы удаляются без корзины.** Если отключить «Подтверждать удаление», очистка начнётся сразу. Для корзины и папок, которые вы добавили сами, подтверждение обязательно.
 
-Кнопка с тремя линиями открывает настройки уведомлений, подтверждения удаления и автозагрузки. Там же можно выбрать «Остановить очистку» или «Результат очистки». Остановка не вернёт уже удалённые файлы. Результат доступен до выхода из программы. Количество пропущенных файлов и причины сохраняются в `%LOCALAPPDATA%\Slate\cleanup.log` без имён файлов и путей.
+В настройках откройте «Результат очистки». Последний отчёт и объём удалённых файлов за день, неделю и месяц сохраняются после выхода. Причины пропуска файлов записываются в `%LOCALAPPDATA%\Slate\cleanup.log` без имён и путей.
+
+В разделе **Настройки → Инструменты** можно выбрать русский или английский язык, найти дубликаты и файлы от 100 МБ. Нажмите на результат, чтобы показать его в Проводнике. Поиск ничего не удаляет.
+
+**Умная очистка** по умолчанию выключена. Если выбрать порог, RustMew при фоновой проверке удалит выбранные файлы без подтверждения, когда их объём превысит порог. Корзину и добавленные вручную папки программа пропустит. Кэш приложений включается отдельно. Чтобы защитить кэш одной программы, раскройте её в «Кэше приложений» и включите «Исключить кэш из очистки».
+
+Перед установкой драйверов можно сохранить копию сторонних драйверов в `%LOCALAPPDATA%\Slate\DriverBackups`. Если создать копию не удастся, установка не начнётся.
 
 <details>
 <summary>Управление с клавиатуры и мышью</summary>

@@ -46,6 +46,10 @@ pub fn display(text: &str) -> Cow<'_, str> {
 
 fn phrase(text: &str) -> Option<&'static str> {
     Some(match text {
+        "История и умная очистка" => "History and smart cleanup",
+        "Поиск файлов и копии драйверов" => {
+            "File search and driver backups"
+        }
         "Кэш пакетов VS Code" => "VS Code packages",
         "Кэш Gradle" => "Gradle cache",
         "После установки RustMew перезапустится." => {
