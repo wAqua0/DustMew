@@ -961,6 +961,7 @@ impl Ui {
             Apps => "Кэш приложений",
             Tools => "Инструменты",
             Smart => "Умная очистка",
+            Files if self.found_files.duplicates => "Дубликаты",
             Files => "Крупные файлы",
             Add => "Добавить приложение",
             Installed => "Из установленных",
@@ -986,6 +987,7 @@ impl Ui {
             Tools => {
                 self.button(c, OpenSmart, 20, 74, 360, "Умная очистка", false);
                 self.button(c, FindLarge, 20, 120, 360, "Крупные файлы от 100 МБ", false);
+                self.button(c, FindDuplicates, 20, 166, 360, "Найти дубликаты", false);
                 c.label(
                     "Поиск в выбранной папке без удаления.",
                     22,

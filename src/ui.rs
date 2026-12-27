@@ -39,6 +39,7 @@ pub enum Action {
     Threshold(u32),
     SmartApps,
     FindLarge,
+    FindDuplicates,
     FilePage(bool),
     Reveal(usize),
     OpenThemes,
@@ -745,7 +746,7 @@ impl Ui {
             OpenSettings => self.go(Settings),
             OpenTools => self.go(Tools),
             OpenSmart => self.go(Smart),
-            FindLarge => self.find_files(),
+            FindLarge | FindDuplicates => self.find_files(act == FindDuplicates),
             FilePage(_) | Reveal(_) => self.file_action(act),
             Threshold(_) | SmartApps => {
                 let old = (self.pref.smart_gb, self.pref.smart_apps);

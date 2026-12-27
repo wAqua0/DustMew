@@ -51,6 +51,7 @@ pub fn plain(p: &Path, dir: bool) -> bool {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Access {
     Directory,
+    Read,
     Metadata,
     Probe,
     Delete,
@@ -78,11 +79,15 @@ pub fn open(p: &Path, access: Access) -> io::Result<(File, Stamp)> {
         // Probe the same permission without denying sharing or setting a delete disposition.
         .access_mode(if deleting || access == Access::Probe {
             DELETE | FILE_READ_ATTRIBUTES
+        } else if access == Access::Read {
+            GENERIC_READ
         } else {
             FILE_READ_ATTRIBUTES
         })
         .share_mode(if deleting {
             0
+        } else if access == Access::Read {
+            FILE_SHARE_READ
         } else {
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
         })
@@ -101,7 +106,7 @@ pub fn open(p: &Path, access: Access) -> io::Result<(File, Stamp)> {
         {
             return Err(bad());
         }
-        if deleting || dir {
+        if deleting || dir || access == Access::Read {
             let mut b = vec![0u16; 32768];
             let n = GetFinalPathNameByHandleW(f.as_raw_handle(), b.as_mut_ptr(), b.len() as _, 0)
                 as usize;
