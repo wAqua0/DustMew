@@ -594,9 +594,6 @@ pub unsafe fn run() {
         start.elapsed().as_micros(),
         ui.tray.iter().all(|i| !i.is_null())
     ));
-    if ui.pref.startup {
-        let _ = ui.path.startup(true);
-    }
     ui.schedule_logs();
     ui.schedule_archives();
     ui.schedule_hangs();

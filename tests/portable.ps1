@@ -447,6 +447,7 @@ try{
     $prefs.selected=@($prefs.selected | Where-Object {$_ -like 'custom.*'})
     # Isolate the custom-folder confirmation test from automatic built-in caches.
     $prefs.hidden=@('chrome','edge','vscode','gradle')
+    $prefs.startup=$true
     $prefs.notify=$false
     $prefs.confirm=$false
     $prefs | ConvertTo-Json -Depth 6 | Set-Content $config -Encoding utf8NoBOM
@@ -455,6 +456,7 @@ try{
     $lockedFile=[IO.File]::Open("$data\Portable\Cache\locked.tmp",'Open','Read','None')
     $proc=Start-SlateTest
     Wait-EventLog 'total=20480'
+    if(Select-String -Path $log -Pattern '^startup '){throw 'Moved copy rewrote the startup entry'}
     $hwnd=[SlateTest]::Find($proc.Id,'Slate.')
     Wait-EventLog '^indicator 20480 49df94'
     Rename-Item "$data\windowed.fixture" 'fullscreen.fixture'

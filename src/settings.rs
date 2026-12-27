@@ -64,6 +64,7 @@ impl Paths {
     }
     pub fn startup(&self, on: bool) -> io::Result<()> {
         if self.fixture {
+            self.trace(&format!("startup {on}"));
             return Ok(());
         }
         let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
