@@ -961,6 +961,7 @@ impl Ui {
             Apps => "Кэш приложений",
             Tools => "Инструменты",
             Smart => "Умная очистка",
+            Files => "Крупные файлы",
             Add => "Добавить приложение",
             Installed => "Из установленных",
             Setup => "Настроить очистку",
@@ -981,8 +982,19 @@ impl Ui {
                 self.log_overlay(c);
             }
             Apps => self.apps_view(c),
+            Files => self.files_view(c),
             Tools => {
                 self.button(c, OpenSmart, 20, 74, 360, "Умная очистка", false);
+                self.button(c, FindLarge, 20, 120, 360, "Крупные файлы от 100 МБ", false);
+                c.label(
+                    "Поиск в выбранной папке без удаления.",
+                    22,
+                    264,
+                    356,
+                    32,
+                    14,
+                    SOFT,
+                );
             }
             Smart => {
                 c.label("Очищать в фоне при превышении", 22, 72, 356, 32, 16, WHITE);

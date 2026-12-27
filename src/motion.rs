@@ -263,6 +263,10 @@ impl Ui {
     }
 
     pub fn hide(&mut self) {
+        if self.page == ui::Page::Files {
+            self.cancel.store(true, Ordering::Relaxed);
+            self.found_files = Default::default();
+        }
         self.driver_opening = None;
         if !self.closing() {
             self.fade(false);

@@ -205,6 +205,7 @@ impl Ui {
                             || self.bell_started.is_some()
                             || self.transition.is_some()
                             || self.page == Page::Settings && self.driver_opening.is_some()
+                            || self.page == Page::Files && !self.busy.is_empty()
                             || self.page == Page::Main
                                 && (self.show_header_progress() || self.busy == "Очистка")
                             || matches!(self.page, Page::Updates | Page::Installing)
@@ -528,6 +529,7 @@ pub unsafe fn run() {
         pref,
         driver: Default::default(),
         driver_opening: None,
+        found_files: Default::default(),
         updates: Default::default(),
         logs: Default::default(),
         hangs: Default::default(),

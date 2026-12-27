@@ -34,6 +34,7 @@ fn from_wide(s: &[u16]) -> String {
 }
 mod draw;
 mod drivers;
+mod finder;
 mod hangs;
 #[path = "../tests/inspection.rs"]
 mod inspection;

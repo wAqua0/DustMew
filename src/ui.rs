@@ -11,6 +11,7 @@ pub enum Page {
     Settings,
     Tools,
     Smart,
+    Files,
     Themes,
     Updates,
     Installing,
@@ -37,6 +38,9 @@ pub enum Action {
     OpenSmart,
     Threshold(u32),
     SmartApps,
+    FindLarge,
+    FilePage(bool),
+    Reveal(usize),
     OpenThemes,
     Bell,
     CheckUpdate,
@@ -92,6 +96,7 @@ pub enum Reply {
     Scanned(io::Result<(Vec<App>, Vec<App>, Scan)>, u128),
     Bin(scanner::Stat),
     Cleaned(String, u64),
+    FilesFound(finder::Report),
     Reviewed(io::Result<(File, Stat)>),
     Found(Vec<(PathBuf, u64)>),
 }
@@ -138,6 +143,7 @@ pub struct Ui {
     pub pref: Prefs,
     pub driver: Option<std::thread::JoinHandle<bool>>,
     pub driver_opening: Option<Instant>,
+    pub found_files: finder::Report,
     pub updates: update::Updates,
     pub logs: logs::Monitor,
     pub hangs: hangs::Monitor,
@@ -377,6 +383,7 @@ impl Ui {
                     }
                 }
             }
+            Reply::FilesFound(files) if !stopped && self.page == Files => self.found_files = files,
             Reply::Cleaned(result, bytes) => {
                 self.pref.record_cleanup(bytes, periods()[0]);
                 self.pref.last_cleanup = result.clone();
@@ -665,6 +672,12 @@ impl Ui {
         }
     }
     pub fn back(&mut self) {
+        if self.page == Files {
+            self.cancel.store(true, Ordering::Relaxed);
+            self.found_files = Default::default();
+            self.go(Tools);
+            return;
+        }
         if matches!(self.busy, "Поиск папок" | "Просмотр") {
             self.cancel.store(true, Ordering::Relaxed);
             return;
@@ -732,6 +745,8 @@ impl Ui {
             OpenSettings => self.go(Settings),
             OpenTools => self.go(Tools),
             OpenSmart => self.go(Smart),
+            FindLarge => self.find_files(),
+            FilePage(_) | Reveal(_) => self.file_action(act),
             Threshold(_) | SmartApps => {
                 let old = (self.pref.smart_gb, self.pref.smart_apps);
                 if let Threshold(value) = act {
