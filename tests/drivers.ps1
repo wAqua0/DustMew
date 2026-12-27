@@ -15,6 +15,19 @@ function Finish-Work {
 
 . $driverEngine
 & {
+    $calls=[Collections.Generic.List[string]]::new()
+    function Install-DriverSelection { $calls.Add('install'); return @{} }
+    function Export-DriverBackup { throw 'cancelled' }
+    $result=Invoke-DriverUpdate @() $null $true
+    Assert-Driver ($result.BackupError -and !$calls.Count) 'Installed after cancelled backup'
+    function Export-DriverBackup { $calls.Add('export'); return 'fixture' }
+    $result=Invoke-DriverUpdate @() $null $true
+    Assert-Driver ($result.BackupPath -eq 'fixture' -and ($calls -join ',') -eq 'export,install') 'Backup order'
+    $calls.Clear()
+    $null=Invoke-DriverUpdate @() $null $false
+    Assert-Driver (($calls -join ',') -eq 'install') 'Unexpected backup'
+}
+& {
     $devices = @(1..16 | ForEach-Object {
         [pscustomobject]@{Name='Ryzen   ';Key="cpu$_";Class='Processor';Ids=@('CPU');Version='1.0';Code=0}
     })
@@ -424,6 +437,7 @@ Click-Button $ui.Inventory
 Assert-Driver ($state.Checks[1].IsChecked -and $ui.Install.IsEnabled) 'Inventory lost selection'
 Click-Button $ui.Install
 Assert-Driver ($state.Pending.Count -eq 1 -and $state.Phase -eq 'confirm') 'Selection changed'
+Assert-Driver ($ui.BackupRow.Visibility -eq 'Visible' -and !$ui.Backup.IsChecked) 'Driver backup must be optional'
 Assert-Driver ($ui.Notice.Text -match 'дополнительные приложения') 'Missing optional app guidance'
 Dismiss-DriverPopup
 Assert-Driver (!$state.Busy -and $ui.Main.IsEnabled -and $state.Checks[1].IsChecked) 'Click outside lost driver selection or started work'

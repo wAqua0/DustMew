@@ -113,6 +113,10 @@ $markup = @'
      <StackPanel>
       <TextBlock Name="Question" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
       <TextBlock Name="Notice" Margin="0,10,0,21" Foreground="#D5D4DF" FontSize="14" TextWrapping="Wrap"/>
+      <StackPanel Name="BackupRow" Orientation="Horizontal" Margin="0,0,0,18">
+       <CheckBox Name="Backup" AutomationProperties.Name="Сохранить копию драйверов"/>
+       <TextBlock Width="298" TextWrapping="Wrap" Text="Сохранить копию сторонних драйверов перед установкой"/>
+      </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
        <Button Name="Cancel" Margin="0,0,9,0"/>
        <Button Name="Accept" Style="{StaticResource primary}"/>
@@ -352,6 +356,7 @@ function Show-Report {
 }
 
 function Show-Question($phase, $summary = '') {
+    $ui.BackupRow.Visibility = if ($phase -eq 'confirm') { 'Visible' } else { 'Collapsed' }
     $state.Phase = $phase
     if ($phase -eq 'restart') {
         $ui.Question.Text = 'Перезагрузить компьютер?'
@@ -421,7 +426,8 @@ function Start-DriverWork($install) {
         }
         $state.Phase = 'installing'
         $ui.Status.Text = 'Подготовка к установке…'
-        $command = 'Install-DriverSelection $selection $queue'
+        if ($ui.Backup.IsChecked) { $ui.Status.Text = 'Сохраняем копию драйверов…' }
+        $command = 'Invoke-DriverUpdate $selection $queue $backup'
     } else {
         $state.Phase = 'scanning'
         $state.PreviousDrivers = @{}
@@ -438,8 +444,8 @@ function Start-DriverWork($install) {
         $command = 'Get-DriverReport'
     }
     Update-Buttons
-    $scriptText = 'param($selection,$queue)' + [Environment]::NewLine + $driverEngine.ToString() + [Environment]::NewLine + $command
-    [void]$state.Worker.AddScript($scriptText).AddArgument($state.Pending).AddArgument($state.Queue)
+    $scriptText = 'param($selection,$queue,$backup)' + [Environment]::NewLine + $driverEngine.ToString() + [Environment]::NewLine + $command
+    [void]$state.Worker.AddScript($scriptText).AddArgument($state.Pending).AddArgument($state.Queue).AddArgument($ui.Backup.IsChecked)
     $state.Job = $state.Worker.BeginInvoke()
     $timer.Start()
 }
@@ -467,7 +473,14 @@ function Update-DriverWork {
     try {
         $result = $state.Worker.EndInvoke($state.Job)[0]
         if ($state.Worker.HadErrors -or !$result) { throw 'Ошибка проверки.' }
+        if ($result.BackupError) {
+            $state.Retry = $state.Pending
+            foreach ($item in $state.Pending) { $state.Labels[$item.Device.Key].Text = 'Не установлено' }
+            $ui.Status.Text = 'Копия не создана. Установка отменена. Проверьте права и место на диске.'
+            return
+        }
         if ($state.Done) {
+            if ($result.BackupPath) { $ui.Source.Text = "Копия: $($result.BackupPath)" }
             $ui.Status.Text = "Установлено: $($result.Completed). Ошибок: $($result.Failed)."
             if ($result.Pending) { $ui.Status.Text += " Ожидают проверки: $($result.Pending)." }
             if ($state.IsRetry) { $ui.Status.Text = 'Повторная попытка. ' + $ui.Status.Text }
@@ -535,6 +548,8 @@ $ui.All.Add_Click({
     if ($state.Pending.Count) { Show-Question 'confirm' }
 })
 $ui.Cancel.Add_Click({ Dismiss-DriverPopup })
+$ui.Backup.Add_Checked({ Show-CheckMotion $ui.Backup })
+$ui.Backup.Add_Unchecked({ Show-CheckMotion $ui.Backup })
 $ui.Accept.Add_Click({
     $phase = $state.Phase
     Hide-Question

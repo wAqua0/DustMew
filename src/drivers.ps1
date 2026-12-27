@@ -667,6 +667,40 @@ $driverEngine = {
         } finally { $process.Dispose() }
     }
 
+    function Export-DriverBackup {
+        $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Slate\DriverBackups'
+        $name = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+        $path = Join-Path $root $name
+        [void][IO.Directory]::CreateDirectory($path)
+        $run = [Diagnostics.ProcessStartInfo]::new()
+        $run.FileName = [IO.Path]::Combine([Environment]::SystemDirectory,'pnputil.exe')
+        $run.WorkingDirectory = [Environment]::SystemDirectory
+        $run.Arguments = '/export-driver * "' + $path + '"'
+        $run.UseShellExecute = $true
+        $run.Verb = 'runas'
+        $run.WindowStyle = 'Hidden'
+        $process = [Diagnostics.Process]::Start($run)
+        if (!$process) { throw 'PnPUtil' }
+        try {
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { throw "PnPUtil: $($process.ExitCode)" }
+        } finally { $process.Dispose() }
+        if (!(Get-ChildItem -LiteralPath $path -Recurse -File -Filter '*.inf' | Where-Object Length -gt 0 | Select-Object -First 1)) {
+            throw 'INF'
+        }
+        return $path
+    }
+
+    function Invoke-DriverUpdate($selection, $queue, $backup) {
+        if ($backup) {
+            try { $path = Export-DriverBackup }
+            catch { return @{ BackupError=$true } }
+        }
+        $result = Install-DriverSelection $selection $queue
+        if ($backup) { $result.BackupPath = $path }
+        return $result
+    }
+
     function New-DriverLog {
         $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Slate\DriverLogs'
         [void][IO.Directory]::CreateDirectory($root)
