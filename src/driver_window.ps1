@@ -262,9 +262,7 @@ function Add-DeviceRow($device, $offer, $instances=1, $changed=$false) {
     elseif ($offer) { $status.Text = 'Обновление' }
     elseif ($changed) { $status.Text = 'Версия изменилась' }
     elseif ($device.Code) { $status.Text = "Код Windows: $($device.Code)" }
-    elseif ($instances -gt 1) {
-        $status.Text = if ($device.Class -eq 'Processor') { "Логических процессоров: $instances" } else { "Устройств: $instances" }
-    }
+    elseif ($instances -gt 1) { $status.Text = "Логических процессоров: $instances" }
     $activity = [Windows.Controls.StackPanel]::new()
     $activity.VerticalAlignment = 'Center'
     $status.HorizontalAlignment = 'Right'
@@ -320,7 +318,8 @@ function Show-Report {
         Add-DeviceRow $offer.Device $offer
     }
     # Group only display rows. Offers and manual version checks use the original device keys.
-    $groups = @{}
+    $seen = @{}
+    $processors = @{}
     $rows = [Collections.Generic.List[object]]::new()
     foreach ($device in $pc.Devices | Sort-Object @{Expression='Missing';Descending=$true}, Name) {
         if ($byDevice[$device.Key] -or (!$device.Missing -and !$state.Inventory)) { continue }
@@ -328,10 +327,16 @@ function Show-Report {
         $changed = $previous -and !$device.Missing -and $device.Code -eq 0 -and $device.Version -and
             ($previous.Missing -or $previous.Version -ne $device.Version)
         $row = [pscustomobject]@{ Device=$device; Instances=1; Changed=$changed }
-        if (!$device.Missing -and $device.Code -eq 0 -and !$changed) {
-            $key = ($device.Name.Trim(), $device.Class, $device.Version, @($device.Ids)[0]) -join [char]0
-            if ($groups.ContainsKey($key)) { $groups[$key].Instances++; continue }
-            $groups[$key] = $row
+        if (!$device.Missing -and $device.Code -eq 0 -and !$changed -and $device.Key) {
+            $key = ($device.Name.Trim(), $device.Class, $device.Version, $device.InfName, ($device.Ids -join [char]0)) -join [char]0
+            $instance = ($device.Key, $key) -join [char]0
+            if ($seen.ContainsKey($instance)) { continue }
+            $seen[$instance] = $true
+            # Only logical processors on a single physical CPU can share a row across instance IDs.
+            if ($device.Class -eq 'Processor' -and $pc.PhysicalProcessors -eq 1 -and @($device.Ids)[0]) {
+                if ($processors.ContainsKey($key)) { $processors[$key].Instances++; continue }
+                $processors[$key] = $row
+            }
         }
         $rows.Add($row)
     }

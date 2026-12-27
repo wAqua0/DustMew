@@ -33,11 +33,12 @@ $driverEngine = {
                 Code = $p.ConfigManagerErrorCode
                 Missing = $missing -or ($p.PNPClass -eq 'Display' -and $d.InfName -eq 'basicdisplay.inf')
                 Version = $d.DriverVersion
+                InfName = $d.InfName
                 Date = $d.DriverDate
             }
         }
         if ($verifyKeys) { return [pscustomobject]@{ Devices=@($devices) } }
-        $pc = Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model,PCSystemType,SystemSKUNumber
+        $pc = Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model,PCSystemType,SystemSKUNumber,NumberOfProcessors
         $board = Get-CimInstance Win32_BaseBoard -Property Product,Manufacturer | Select-Object -First 1
         $cpu = Get-CimInstance Win32_Processor -Property Name,Architecture | Select-Object -First 1
         $os = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,ProductType,OperatingSystemSKU
@@ -53,6 +54,7 @@ $driverEngine = {
             BoardMaker = $board.Manufacturer
             Laptop = $pc.PCSystemType -eq 2
             Cpu = $cpu.Name.Trim()
+            PhysicalProcessors = $pc.NumberOfProcessors
             Gpu = (@($devices | Where-Object Class -eq Display).Name -join ', ')
             Windows = $os.Caption
             Build = [int]$os.BuildNumber

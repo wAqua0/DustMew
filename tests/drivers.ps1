@@ -24,13 +24,78 @@ function Finish-Work {
         [pscustomobject]@{Name='ACP HDA Node';Key='node';Code=0}
     )
     $state.Inventory=$true
-    $state.Report=[pscustomobject]@{Pc=@{Devices=$devices};Updates=@();Note='Fixture'}
+    $state.Report=[pscustomobject]@{Pc=@{Devices=$devices;PhysicalProcessors=1};Updates=@();Note='Fixture'}
     Show-Report
     $rows=$ui.Rows.Children
     Assert-Driver ($rows.Count -eq 4 -and $devices.Count -eq 19) 'Only identical healthy devices should share a row'
     $statuses=@($rows | ForEach-Object { $_.Child.Children[0].Children[0].Text })
     Assert-Driver ($statuses -contains 'Логических процессоров: 16' -and $statuses -notcontains 'Нет предложения') 'Unclear inventory labels'
     Assert-Driver ($rows[0].Child.Children[1].Children.Count -eq 1) 'Unknown version placeholder shown'
+    foreach ($class in 'Net','Display','USB','System') {
+        $pair=@(1,2 | ForEach-Object {
+            [pscustomobject]@{Name='Identical adapters';Key="port$_";Class=$class;Ids=@('SAME');Version='1.0';Code=0}
+        })
+        $state.Report.Pc.Devices=$pair
+        Show-Report
+        Assert-Driver ($rows.Count -eq 2) "Separate $class instances combined"
+    }
+    $pair[0].Ids=$pair[1].Ids=@()
+    Show-Report
+    Assert-Driver ($rows.Count -eq 2) 'Devices without hardware IDs combined'
+    $state.Report.Pc.Devices=@($pair[0],$pair[0])
+    Show-Report
+    Assert-Driver ($rows.Count -eq 1) 'Repeated instance shown twice'
+    $state.Report.Pc.Devices=$devices[0..1]
+    foreach ($sockets in 2,$null) {
+        $state.Report.Pc.PhysicalProcessors=$sockets
+        Show-Report
+        Assert-Driver ($rows.Count -eq 2) 'Ambiguous CPU topology combined'
+    }
+    $state.Report.Pc.PhysicalProcessors=1
+    $devices[1].Ids=@('CPU','OTHER')
+    Show-Report
+    Assert-Driver ($rows.Count -eq 2) 'Different processor hardware IDs combined'
+    $devices[1].Ids=$devices[0].Ids
+    $devices[1] | Add-Member NoteProperty InfName 'other.inf'
+    Show-Report
+    Assert-Driver ($rows.Count -eq 2) 'Different processor driver packages combined'
+    $state.Report.Pc.Devices=@($devices[0],$devices[0],$devices[2])
+    Show-Report
+    Assert-Driver ($rows.Count -eq 1 -and $rows[0].Child.Children[0].Children[0].Text -eq 'Логических процессоров: 2') 'Repeated CPU instance counted twice'
+    $state.Inventory=$false
+    $state.Report=$null
+}
+# Simulated Windows inventory through the same detection and rendering path as a live scan.
+& {
+    function Get-CimInstance($className,$Property,$Filter) {
+        switch ($className) {
+            Win32_ComputerSystem { @{ Manufacturer=$maker; Model='Fixture'; NumberOfProcessors=1 } }
+            Win32_Processor { @{ Name=$name; Architecture=$arch } }
+            Win32_OperatingSystem { @{ Caption='Windows'; BuildNumber=26100; ProductType=1 } }
+            Win32_PnPSignedDriver {
+                1..$threads | ForEach-Object { @{DeviceID="cpu$_"; DriverVersion='1.0'; InfName='fixture.inf'} }
+            }
+            Win32_PnPEntity {
+                1..$threads | ForEach-Object {
+                    @{DeviceID="cpu$_"; HardwareID=@('CPU',$name); Name=$name; PNPClass='Processor'; ConfigManagerErrorCode=0}
+                }
+            }
+        }
+    }
+    $state.Inventory=$true
+    foreach ($case in @(
+        @('ASUS','AMD Ryzen',9,16), @('LENOVO','Intel Core',9,12), @('HP','AMD Ryzen',9,8),
+        @('Dell','Intel Xeon',9,32), @('Acer','Qualcomm Snapdragon',12,8), @('MSI','Intel Core Ultra',9,20),
+        @('Other','ARM processor',12,4)
+    )) {
+        $maker,$name,$arch,$threads=$case
+        $snapshot=Get-Hardware
+        $state.Report=[pscustomobject]@{Pc=$snapshot;Updates=@();Note='Fixture'}
+        Show-Report
+        $rows=$ui.Rows.Children
+        Assert-Driver ($snapshot.Devices.Count -eq $threads -and $rows.Count -eq 1 -and
+            $rows[0].Child.Children[0].Children[0].Text -eq "Логических процессоров: $threads") "CPU inventory for $maker / $name"
+    }
     $state.Inventory=$false
     $state.Report=$null
 }
