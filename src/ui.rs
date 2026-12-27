@@ -144,7 +144,6 @@ pub struct Ui {
     pub progress_frame: (f32, Instant),
     pub quit: bool,
     pub page: Page,
-    pub result: String,
     pub tray: [HICON; 3],
     pub registered: bool,
     pub restart: u32,
@@ -359,10 +358,13 @@ impl Ui {
                 }
             }
             Reply::Cleaned(result) => {
+                self.pref.last_cleanup = result.clone();
+                if self.pref.save_settings(&self.path).is_err() {
+                    self.warn("Не удалось сохранить результат очистки.");
+                }
                 self.path.trace(&result);
-                self.result = result;
                 if self.pref.notify {
-                    self.notify(background::Notice::Cleanup, self.result.clone())
+                    self.notify(background::Notice::Cleanup, result)
                 }
                 self.refresh()
             }

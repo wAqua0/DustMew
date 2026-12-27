@@ -392,7 +392,7 @@ impl Ui {
             (
                 LastResult,
                 "Результат очистки",
-                idle && !self.result.is_empty(),
+                idle && !self.pref.last_cleanup.is_empty(),
                 None,
             ),
             (
@@ -1176,7 +1176,7 @@ impl Ui {
                 self.button(c, Back, 22, h - 54, 356, "Вернуться к настройке", false)
             }
             ResultPage => {
-                let mut lines = self.result.lines();
+                let mut lines = self.pref.last_cleanup.lines();
                 c.label(
                     lines.next().unwrap_or_default(),
                     22,

@@ -273,6 +273,8 @@ try{
     Add-FixtureFile 'fullscreen.fixture' 0
     Assert-AnchoredClick 271 271
     Wait-EventLog 'Удалено файлов: 1 \(64 МБ\)'
+    $savedReport=(Get-Content $config -Raw | ConvertFrom-Json).last_cleanup
+    if($savedReport -notmatch 'Удалено файлов: 1 \(64 МБ\)' -or $savedReport -match 'Пропущено'){throw 'Incorrect saved cleanup summary'}
     Wait-EventLog '^deferred notification'
     Send-Slate 275 11 0
     if(Select-String -Path $log -Pattern '^notification ready' -Quiet){throw 'Notification interrupted fullscreen'}

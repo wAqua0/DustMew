@@ -538,7 +538,6 @@ pub unsafe fn run() {
         progress_frame: (0., start),
         quit: false,
         page: Page::Main,
-        result: String::new(),
         tray: [null_mut(); 3],
         registered: false,
         restart: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
