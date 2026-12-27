@@ -84,7 +84,7 @@ pub struct Hit {
 pub enum Reply {
     Scanned(io::Result<(Vec<App>, Vec<App>, Scan)>, u128),
     Bin(scanner::Stat),
-    Cleaned(String),
+    Cleaned(String, u64),
     Reviewed(io::Result<(File, Stat)>),
     Found(Vec<(PathBuf, u64)>),
 }
@@ -359,7 +359,8 @@ impl Ui {
                     }
                 }
             }
-            Reply::Cleaned(result) => {
+            Reply::Cleaned(result, bytes) => {
+                self.pref.record_cleanup(bytes, periods()[0]);
                 self.pref.last_cleanup = result.clone();
                 if self.pref.save_settings(&self.path).is_err() {
                     self.warn("Не удалось сохранить результат очистки.");
@@ -471,9 +472,8 @@ impl Ui {
         let disabled = self.pref.disabled_logs.clone();
         let progress = self.progress.clone();
         self.start("Очистка", move |p, stop| {
-            Reply::Cleaned(
-                cleaner::clean(&p, scan, &selected, &stop, &progress, &disabled).report(&p),
-            )
+            let info = cleaner::clean(&p, scan, &selected, &stop, &progress, &disabled);
+            Reply::Cleaned(info.report(&p), info.bytes)
         })
     }
     pub fn go(&mut self, page: Page) {

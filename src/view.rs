@@ -1185,6 +1185,17 @@ impl Ui {
                 self.button(c, Back, 22, h - 54, 356, "Вернуться к настройке", false)
             }
             ResultPage => {
+                c.line(22, 232, 378, 232, 1., FIELD);
+                c.label("Освобождено", 22, 238, 320, 31, 17, c.accent());
+                let totals = self.pref.history(periods());
+                for (i, label) in ["Сегодня", "За эту неделю", "За этот месяц"]
+                    .iter()
+                    .enumerate()
+                {
+                    let y = 270 + i as i32 * 30;
+                    c.label(label, 22, y, 208, 30, 15, SOFT);
+                    c.text(&size(totals[i]), 232, y, 146, 30, 16, 600, WHITE, DT_RIGHT);
+                }
                 let mut lines = self.pref.last_cleanup.lines();
                 c.label(
                     lines.next().unwrap_or_default(),
